@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "album_mode.h"
+#include <assert.h>
+#include <stdint.h>
+int main(void) {
+  album_mode m; album_mode_init(&m);
+  assert(album_mode_step(&m,0,false,true,false)==ALBUM_INACTIVE);
+  assert(!album_mode_start(&m,0,12,0));
+  assert(album_mode_start(&m,11,12,100));
+  assert(m.previous_page_id==12);
+  assert(album_mode_step(&m,100,false,true,false)==ALBUM_VISIBLE);
+  assert(album_mode_step(&m,1000000,false,true,false)==ALBUM_VISIBLE);
+  assert(album_mode_brightness(&m,ALBUM_VISIBLE,20)==20);
+  assert(album_mode_brightness(&m,ALBUM_OTA_BLOCKED,100)==0);
+  assert(!album_mode_exit(&m,ALBUM_EXIT_SINGLE));
+  assert(album_mode_step(&m,1000000,false,true,true)==ALBUM_OTA_BLOCKED && m.active);
+  assert(album_mode_stop(&m,11));
+  assert(!album_mode_start(&m,11,99,0));
+  album_policy p=m.policy;p.above_schedule=false;p.external_minutes=2;
+  assert(album_mode_configure(&m,&p));
+  assert(album_mode_start(&m,22,88,200));
+  assert(album_mode_step(&m,200,false,true,false)==ALBUM_VISIBLE);
+  assert(album_mode_step(&m,30199,false,true,false)==ALBUM_VISIBLE);
+  assert(album_mode_step(&m,30200,false,true,false)==ALBUM_SCHEDULE_OFF && m.active);
+  assert(album_mode_step(&m,40000,false,false,false)==ALBUM_VISIBLE);
+  assert(album_mode_start(&m,22,99,90000) && m.wake_at==200 && m.previous_page_id==88);
+  assert(album_mode_step(&m,120200,false,false,false)==ALBUM_IDLE_OFF && m.active);
+  assert(album_mode_step(&m,130000,false,true,false)==ALBUM_IDLE_OFF && m.active);
+  album_mode_wake(&m,140000);
+  assert(album_mode_step(&m,140000,false,true,false)==ALBUM_VISIBLE);
+  assert(!album_mode_stop(&m,11));
+  assert(album_mode_exit(&m,ALBUM_EXIT_DOUBLE) && !m.active);
+  assert(album_mode_start(&m,33,55,UINT32_MAX-1000u));
+  assert(album_mode_step(&m,58999,true,false,false)==ALBUM_VISIBLE);
+  assert(album_mode_step(&m,299000,true,false,false)==ALBUM_IDLE_OFF && m.active);
+  assert(album_mode_exit(&m,ALBUM_EXIT_MANUAL_PAGE));
+  p.brightness=0;assert(!album_mode_configure(&m,&p));
+  return 0;
+}
