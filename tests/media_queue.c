@@ -83,6 +83,22 @@ int main(void) {
   media_select(&m,0);media_button(&m,UINT32_MAX-100,false,true,true,false);media_button(&m,49,false,true,true,false);assert(m.active==2);
   /* Ordinary pages delay a single tap and recognize home without changing notifications. */
   media_init(&m);
+  uint8_t ap[9]={MEDIA_ALBUM_MODE_START};media_put32(ap+1,123);
+  assert(media_album_mode_command(&m,ap,5,100,42)==MEDIA_OK);
+  assert(m.album.active && m.album.previous_page_id==42 && m.album.policy.brightness==30);
+  assert(m.album.policy.above_schedule && m.album.policy.external_minutes==0 && m.album.policy.battery_minutes==5);
+  assert(m.album.policy.exit_mask==(ALBUM_EXIT_DOUBLE|ALBUM_EXIT_MANUAL_PAGE));
+  assert(!media_album_mode_exit(&m,ALBUM_EXIT_SINGLE));
+  uint8_t ast[MEDIA_ALBUM_MODE_STATUS_BYTES];
+  assert(media_album_mode_status(&m,ast,sizeof(ast))==sizeof(ast));
+  assert(media_u32(ast)==123 && ast[16]==1 && ast[17]==7);
+  assert(media_album_mode_exit(&m,ALBUM_EXIT_DOUBLE));
+  ap[0]=MEDIA_ALBUM_MODE_FRAME;media_put32(ap+5,55);
+  assert(media_album_mode_command(&m,ap,9,101,42)==MEDIA_NOT_FOUND);
+  ap[0]=MEDIA_ALBUM_MODE_START;
+  assert(media_album_mode_command(&m,ap,5,102,42)==MEDIA_BUSY);
+  assert(!m.album.active);
+  media_init(&m);
   assert(!media_button(&m,100,false,true,false,false)&&!m.tap_pending); /* Wake-only release. */
   assert(!media_button(&m,200,false,true,true,false));
   assert(media_button(&m,551,false,false,false,false)==1); /* Next qualified tap is only a single. */

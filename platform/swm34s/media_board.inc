@@ -5,7 +5,7 @@ static struct {
   uint32_t rate, pending, switch_at, deadline, last_ping, client;
   uint32_t command, signature, socket_sequence;
   uint8_t phase, result, operation;
-  bool ready;
+  bool ready, album_status;
 } media_link_state IRAM;
 static bool media_board_send(unsigned channel, uint32_t sequence, const void *p,
                              size_t n) {
@@ -25,6 +25,10 @@ static size_t media_board_status(uint8_t *p, size_t cap) {
   media_put32(p + stream_at + 40, media_source.notice_id);
   board_jpeg_registers(p + n);
   n += MEDIA_DECODER_DETAIL_BYTES;
+  if(media_link_state.album_status){
+    size_t tail=media_album_mode_status(&media,p+n,cap-n);
+    if(tail){p[n+18]=board_backlight_percent();n+=tail;}
+  }
   return n;
 }
 /* Only one socket operation may be in flight in either direction. */
@@ -52,7 +56,7 @@ static void media_board_packet(void *ctx, unsigned channel, uint32_t session,
   if (session != guard.session || !n)
     return;
   if (channel == MEDIA_LINK) {
-    if (p[0] == MEDIA_PING && n == 5) {
+    if (p[0] == MEDIA_PING && (n == 5 || (n == 6 && p[5] == 1))) {
       uint32_t client = media_u32(p + 1);
       if (!client)
         return;
@@ -67,6 +71,7 @@ static void media_board_packet(void *ctx, unsigned channel, uint32_t session,
           stream.ready = false;
         }
       }
+      media_link_state.album_status = n==6;
       media_link_state.last_ping = board_ms;
       media_link_state.ready = !media_link_state.phase;
       uint8_t reply[MEDIA_PACKET_MAX] = {MEDIA_PONG};
@@ -126,7 +131,10 @@ static void media_board_packet(void *ctx, unsigned channel, uint32_t session,
         signature == media_link_state.signature)
       result = media_link_state.result;
     else if (sequence > media_link_state.command) {
-      if (p[0] == MEDIA_STREAM_CONFIG)
+      if (p[0]>=MEDIA_ALBUM_MODE_POLICY && p[0]<=MEDIA_ALBUM_MODE_FRAME) {
+        uint32_t page_id=runtime.model.page<runtime.model.scene.pages?runtime.model.scene.page[runtime.model.page].id:0;
+        result=media_album_mode_command(&media,p,n,board_ms,page_id);
+      } else if (p[0] == MEDIA_STREAM_CONFIG)
         result = media_source_config(&media_source, &stream, p, n);
       else if ((p[0] == MEDIA_STREAM_START || p[0] == MEDIA_STREAM_STOP) &&
                n == 1) {

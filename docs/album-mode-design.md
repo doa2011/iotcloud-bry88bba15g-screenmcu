@@ -54,3 +54,14 @@ This avoids changing SCN3 and existing page-control protocol semantics.
 
 User confirmed high priority, external always on, battery five minutes, 30% brightness, single-click exit disabled, double-click and manual-page exit enabled. HA stop remains unconditional.
 The media owner now has session-fenced policy/start/stop/wake/frame handlers; application and wire dispatch integration follows. No hardware behavior change is claimed for this intermediate commit.
+
+## MCU application integration candidate
+
+New wire commands 17–21 (policy/start/stop/wake/frame) are session fenced.
+The 20-byte album status tail is requested by a six-byte PING (last byte 1);
+legacy five-byte PINGs retain original length. Status header version 6 advertises
+support. Ordinary page index stays valid. Explicit page changes exit only if
+configured; double-click goes home and single-click (if enabled) goes next.
+Dedicated album backlight policy is evaluated independently in the board loop.
+The first frame is optional on start; a placeholder appears until it arrives.
+ESP32 API, persistence, WebUI and HA integration are not yet implemented.

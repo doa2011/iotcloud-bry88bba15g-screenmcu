@@ -2,6 +2,7 @@
 #include "wallpaper.h"
 #include "font_bank.h"
 #include "power.h"
+#include "media.h"
 #include <string.h>
 static bool module_reply(screen_runtime *s, const uint8_t *payload) {
   if (!s->caps.ready || !(s->caps.capabilities & SCREEN_CAP_MODULE_CONTROL) ||
@@ -42,6 +43,8 @@ static bool page_request(screen_runtime *s,const uint8_t *p,size_t n){
       if(s->model.scene.page[target].enabled)break;
     }
   }
+  if(p[2]&&!status && media.album.active &&
+     !media_album_mode_exit(&media,ALBUM_EXIT_MANUAL_PAGE))status=2;
   if(p[2]&&!status){s->model.page=target;s->model.asleep=false;s->reminder_wake=true;}
   screen_runtime_page_report(s,scene_u32(p+4),status);return true;
 }
@@ -276,6 +279,8 @@ bool screen_runtime_display_report(screen_runtime *s, unsigned normal,
                                    unsigned temporary_target) {
   unsigned target = s && s->model.ota ? SCREEN_OTA_BRIGHTNESS :
                     s ? s->display.target : 0;
+  bool album = s && media.album.active && !s->model.ota;
+  if(album)target=album_mode_brightness(&media.album,media.album_view_state,100);
   bool override = s && !s->model.ota && temporary_target;
   if (override && target < temporary_target) target = temporary_target;
   if (!s || !s->display.configured || !s->caps.ready || !s->send ||
@@ -284,8 +289,8 @@ bool screen_runtime_display_report(screen_runtime *s, unsigned normal,
       applied > ceiling || applied > target || temporary_target > 100 || s->model.page >= 8)
     return false;
   uint8_t payload[13] = {SCREEN_MSG_BACKLIGHT, 2, normal, ceiling, applied,
-                         (s->model.ota || override) ? false : s->display.sleeping, target,
-                         (s->model.ota || override) ? 0 : s->display.reason, s->model.page};
+                         (s->model.ota || override) ? false : album ? media.album_view_state!=ALBUM_VISIBLE : s->display.sleeping, target,
+                         (s->model.ota || override) ? 0 : album ? (media.album_view_state==ALBUM_SCHEDULE_OFF?2:media.album_view_state==ALBUM_IDLE_OFF?1:0) : s->display.reason, s->model.page};
   scene_put32(payload + 9, s->display.policy.revision);
   char wire[128];
   size_t n = screen_link_encode(wire, sizeof(wire), s->caps.session,

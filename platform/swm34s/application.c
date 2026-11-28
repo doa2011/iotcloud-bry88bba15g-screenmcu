@@ -716,7 +716,10 @@ static void power_tick_board(void) {
   runtime.model.ota = power.ota;
   bool extended = runtime.display.configured && runtime.caps.ready &&
                   (runtime.caps.capabilities & SCREEN_CAP_DISPLAY);
-  power.extended = extended;
+  bool album = media.album.active && !power.ota;
+  unsigned policy_page=runtime.model.page;
+  unsigned *display_page=album?&policy_page:&runtime.model.page;
+  power.extended = extended || album;
   bool reminder = runtime.reminder_wake;
   unsigned reminder_page = runtime.model.page;
   runtime.reminder_wake = false;
@@ -734,16 +737,33 @@ static void power_tick_board(void) {
     display_step(&runtime.display, board_ms,
                   runtime.model.clock_valid ? runtime.clock_epoch : 0,
                   runtime.timezone, !runtime.model.charging, power.brightness,
-                  &runtime.model.scene, &runtime.model.page, false, false, power.ota);
+                  &runtime.model.scene, display_page, false, false, power.ota);
     power.asleep = runtime.display.sleeping;
+  }
+  if(album){
+    bool scheduled_off=extended?(runtime.display.reason==2 && !runtime.display.target):runtime.model.dnd;
+    media.album_view_state=album_mode_step(&media.album,board_ms,!runtime.model.charging,scheduled_off,false);
+    power.asleep=media.album_view_state!=ALBUM_VISIBLE;
   }
   unsigned event =
       power_tick(&power, !GPIO_GetBit(GPIOD, 11), !GPIO_GetBit(GPIOD, 13),
                  runtime.model.charging, runtime.model.dnd);
-  unsigned page_tap=media_button(&media,board_ms,front_down,released,
-                                 (event & POWER_PAGE)!=0,power.ota||power.front_long);
-  if (page_tap)
-    screen_event(&runtime.model, page_tap);
+  if(album && !notification){
+    if(event & POWER_WAKE)album_mode_wake(&media.album,board_ms);
+    if(front_down && !power.front_long && !power.wake_only)album_mode_wake(&media.album,board_ms);
+    bool wake_only=released && !(event&POWER_PAGE);
+    unsigned gesture=album_mode_button(&media.album,board_ms,front_down,released,wake_only,power.front_long);
+    if(gesture && media_album_mode_exit(&media,gesture)){
+      album=false;display_page=&runtime.model.page;
+      runtime.model.asleep=false;power.asleep=false;
+      screen_event(&runtime.model,gesture==ALBUM_EXIT_DOUBLE?2:1);
+      reminder=true;reminder_page=runtime.model.page;
+    }
+  }else{
+    unsigned page_tap=media_button(&media,board_ms,front_down,released,
+                                   (event & POWER_PAGE)!=0,power.ota||power.front_long);
+    if(page_tap)screen_event(&runtime.model,page_tap);
+  }
   if (event & POWER_PROVISION)
     factory_provision(&factory);
   if (event & POWER_RESET) {
@@ -782,7 +802,7 @@ static void power_tick_board(void) {
     display_step(&runtime.display, board_ms,
                   runtime.model.clock_valid ? runtime.clock_epoch : 0,
                   runtime.timezone, !runtime.model.charging, power.brightness,
-                  &runtime.model.scene, &runtime.model.page, ((!notification&&!consumed)&&(event & POWER_WAKE)) || reminder,
+                  &runtime.model.scene, display_page, ((!notification&&!consumed)&&(event & POWER_WAKE)) || reminder,
                   activity, power.ota);
     if (reminder) runtime.model.page = reminder_page;
     power.asleep = runtime.display.sleeping;
@@ -791,6 +811,15 @@ static void power_tick_board(void) {
   unsigned target = extended ? runtime.display.target : power.asleep ? 0 : power.brightness;
   unsigned ceiling = extended ? runtime.display.policy.ceiling : 100;
   const media_notice *notice=media_current(&media);
+  if(album){
+    bool scheduled_off=extended?(runtime.display.reason==2 && !runtime.display.target):runtime.model.dnd;
+    media.album_view_state=album_mode_step(&media.album,board_ms,!runtime.model.charging,scheduled_off,false);
+    target=album_mode_brightness(&media.album,media.album_view_state,ceiling);
+    if(!media.album.policy.above_schedule && !media.album.wake_grace && extended &&
+        runtime.display.reason==2 && runtime.display.target<target)target=runtime.display.target;
+    runtime.model.asleep=power.asleep=target==0;
+    if(!notice || media.suspended){board_backlight(target);return;}
+  }else if(media.album.active && power.ota)media.album_view_state=ALBUM_OTA_BLOCKED;
   if(notice&&!media.suspended&&!power.ota){
     runtime.model.asleep=false;
     if(target<notice->brightness)target=notice->brightness;
@@ -983,16 +1012,16 @@ void screen_start(void) {
     bool media_busy=maintenance_media_blocked(&maintenance)||wallpaper.active||font_bank.active;
     media_tick(&media,now,power.asleep||
       (runtime.display.configured?runtime.display.target==0:power.brightness==0),media_busy);
-    /* No page switch or flash write: the album is a volatile page-six layer. */
+    /* Dedicated view keeps the ordinary scene intact; old clients still use page six. */
     static uint32_t album_restore_at;
-    if (runtime.model.page==5 && media.album_id && media.decoded_id!=media.album_id &&
+    if ((media.album.active || runtime.model.page==5) && media.album_id && media.decoded_id!=media.album_id &&
         !media.active && !media_busy && (int32_t)(now-album_restore_at)>=0) {
       media_album_restore(&media);album_restore_at=now+1000;
     }
     bool stream_visible=false;
     for(unsigned i=0;i<runtime.model.scene.count;i++)
       if(runtime.model.scene.item[i].page==runtime.model.page&&runtime.model.scene.item[i].type==SC_IMAGE)stream_visible=true;
-    if (runtime.model.page==5 && media.album_id) stream_visible=false;
+    if (media.album.active || (runtime.model.page==5 && media.album_id)) stream_visible=false;
     media_board_socket_poll();
     media_source_poll(&media_source,&media,&stream,now,stream_visible,
       board_backlight_percent()&&!runtime.model.asleep&&!media_busy,media_link_state.ready);

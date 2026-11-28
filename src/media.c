@@ -600,7 +600,7 @@ size_t media_status(const screen_media *m, uint8_t *p, size_t cap) {
   p[28] = MEDIA_QUEUE;
   p[29] = MEDIA_IMAGE_SLOTS;
   p[30] = MEDIA_STACK;
-  p[31] = 5; /* Native album commands; status length remains compatible. */
+  p[31] = 6; /* Dedicated album; opt-in status tail, legacy length unchanged. */
   media_put32(p + 32, m->last_push_id);
   media_put32(p + 36, m->source_error);
   const media_notice *active = media_current(m);

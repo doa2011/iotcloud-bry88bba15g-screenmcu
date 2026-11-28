@@ -773,7 +773,7 @@ static bool notification_ui(lv_obj_t *root,const screen_model *m,bool reset) {
 }
 /* Album is not a notification or a persistent layout mutation. */
 static bool native_album_visible(const screen_model *m) {
-  return m->page==5 && media.album_id && media.decoded_id==media.album_id &&
+  return (media.album.active || m->page==5) && media.album_id && media.decoded_id==media.album_id &&
          !media_current(&media) && !media.suspended && !m->ota;
 }
 bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_lit) {
@@ -789,7 +789,7 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   /* A dimmed screen is still visible. Keep native album frames and removal
    * of a previously rendered album layer current without waking the screen,
    * changing its brightness, or resuming other sleeping UI updates. */
-  if(m->asleep&&!m->ota && !(backlight_lit && m->page==5 &&
+  if(m->asleep&&!m->ota && !(backlight_lit && (media.album.active || m->page==5) &&
        (native_album_visible(m)||album_layer)))return false;
   uint64_t hash=structure_hash(m);
   bool rebuild=!have||hash!=previous||!lv_obj_get_child_cnt(root),changed=rebuild;
@@ -824,7 +824,7 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   box(root,SCREEN_WIDTH-UI_MARGIN-5,UI_MARGIN+13,5,13,GRID,1);
   }
   const media_notice *notice=media_current(&media);
-  bool covered=notice&&!media.suspended&&!m->ota;
+  bool covered=(notice||media.album.active)&&!media.suspended&&!m->ota;
   /* The opaque notification owns the visible surface. Keep business objects
    * intact and catch their data up once when the overlay is removed. */
   if(!covered||rebuild) {
@@ -871,12 +871,18 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   }
   if(m->ota){lv_obj_t *o=box(root,32,300,416,160,CARD,20);label(o,16,24,384,110,"正在更新\n请保持供电",&zh32,colors[0]);}
   }
-  if (native_album_visible(m)) {
+  bool album_frame=native_album_visible(m);
+  bool album_wait=media.album.active && !media.album_id && !notice && !media.suspended && !m->ota;
+  if (album_frame || album_wait) {
+    if (album_layer && (!!album_image != album_frame)) {
+      lv_obj_del(album_layer);album_layer=album_image=NULL;changed=true;
+    }
     if (!album_layer) {
       album_layer=box(root,0,0,480,854,0,0);
-      album_image=picture(album_layer,&album_image_descriptor,media.pixels,480,854,0,0,480,854,false);
+      if(album_frame)album_image=picture(album_layer,&album_image_descriptor,media.pixels,480,854,0,0,480,854,false);
+      else label(album_layer,20,384,440,80,english?"Photo album":"电子相册",&zh32,0xffffff);
       album_crc=media.pixel_crc;changed=true;
-    } else if (album_crc!=media.pixel_crc) {
+    } else if (album_image && album_crc!=media.pixel_crc) {
       album_crc=media.pixel_crc;lv_img_cache_invalidate_src(&album_image_descriptor);
       lv_obj_invalidate(album_image);changed=true;
     }
