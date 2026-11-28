@@ -3,6 +3,7 @@
 #include "stream.h"
 #include "media_source.h"
 #include "maintenance.h"
+#include "runtime.h"
 #include <assert.h>
 #include <string.h>
 #define IRAM
@@ -11,6 +12,8 @@ static uint32_t board_ms, guard_announce_at;
 static struct { uint32_t session; } guard;
 static screen_maintenance maintenance;
 static unsigned baud_changes;
+static screen_runtime runtime;
+static unsigned board_backlight_percent(void){return 30;}
 static bool board_send(void *ctx, const char *p, size_t n) {
   (void)ctx; (void)p; return n != 0;
 }
@@ -82,6 +85,22 @@ int main(void) {
   assert(media.queue[0].remaining==3000); /* Lost reply retries do not renew twice. */
   media_board_packet(NULL,MEDIA_COMMAND,guard.session,13,update,sizeof(update));
   assert(media.queue[0].remaining==4000);
-
-
+  // Old clients must retain the original status length; new clients opt in.
+  uint8_t status[MEDIA_PACKET_MAX];
+  const size_t legacy=MEDIA_STATUS_BYTES+MEDIA_STREAM_STATUS_BYTES+MEDIA_DECODER_DETAIL_BYTES;
+  assert(media_board_status(status,sizeof(status))==legacy && status[31]==6);
+  uint8_t ping6[6]={MEDIA_PING,1,0,0,0,1};
+  media_board_packet(NULL,MEDIA_LINK,guard.session,14,ping6,sizeof(ping6));
+  assert(media_board_status(status,sizeof(status))==legacy+MEDIA_ALBUM_MODE_STATUS_BYTES);
+  uint8_t start[5]={MEDIA_ALBUM_MODE_START,123};
+  maintenance.staged=true;
+  media_board_packet(NULL,MEDIA_COMMAND,guard.session,15,start,sizeof(start));
+  assert(!media.album.active);
+  maintenance.staged=false;
+  media_board_packet(NULL,MEDIA_COMMAND,guard.session,15,start,sizeof(start));
+  assert(media.album.active && media.album.session==123);
+  assert(media_board_status(status,sizeof(status))==legacy+MEDIA_ALBUM_MODE_STATUS_BYTES);
+  assert(status[legacy+16]==1 && status[legacy+17]==7 && status[legacy+18]==30);
+  media_board_packet(NULL,MEDIA_LINK,guard.session,16,ping,sizeof(ping));
+  assert(media_board_status(status,sizeof(status))==legacy);
 }
