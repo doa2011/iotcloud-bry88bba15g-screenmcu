@@ -22,6 +22,7 @@
 #define MEDIA_STATUS_BYTES (MEDIA_STATUS_HISTORY + MEDIA_HISTORY * 5u)
 #define MEDIA_STREAM_STATUS_BYTES 48u
 #define MEDIA_DECODER_DETAIL_BYTES 64u
+#define MEDIA_ALBUM_MODE_STATUS_BYTES 20u
 #define MEDIA_TAP_WINDOW_MS 350u
 /* Zero-delimited, escaped binary records are consumed before either text
  * parser. Header: GM, version, channel, boot session LE32, sequence LE32,
@@ -58,7 +59,12 @@ enum {
   MEDIA_PUSH_UPDATE,
   MEDIA_PUSH_POLICY,
   MEDIA_ALBUM_SET,
-  MEDIA_ALBUM_CLEAR
+  MEDIA_ALBUM_CLEAR,
+  MEDIA_ALBUM_MODE_POLICY,
+  MEDIA_ALBUM_MODE_START,
+  MEDIA_ALBUM_MODE_STOP,
+  MEDIA_ALBUM_MODE_WAKE,
+  MEDIA_ALBUM_MODE_FRAME
 };
 /* Presence mask for MEDIA_PUSH_UPDATE. Source bytes follow the mask only
  * when at least one MEDIA_UPDATE_SOURCE bit is set. */

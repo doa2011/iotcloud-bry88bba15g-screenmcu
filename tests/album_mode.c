@@ -19,6 +19,11 @@ int main(void) {
   album_policy p=m.policy;p.above_schedule=false;p.external_minutes=2;
   assert(album_mode_configure(&m,&p));
   assert(album_mode_start(&m,22,88,200));
+  assert(!album_mode_start(&m,99,55,300));
+  assert(!album_mode_button(&m,220,false,true,true,false));
+  assert(!m.tap_pending);
+  assert(!album_mode_button(&m,300,false,true,false,false));
+  assert(album_mode_button(&m,450,false,true,false,false)==ALBUM_EXIT_DOUBLE);
   assert(album_mode_step(&m,200,false,true,false)==ALBUM_VISIBLE);
   assert(album_mode_step(&m,30199,false,true,false)==ALBUM_VISIBLE);
   assert(album_mode_step(&m,30200,false,true,false)==ALBUM_SCHEDULE_OFF && m.active);

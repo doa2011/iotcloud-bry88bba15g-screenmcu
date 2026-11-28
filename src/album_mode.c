@@ -26,7 +26,9 @@ bool album_mode_start(album_mode *m,uint32_t session,uint32_t previous_page_id,u
   if(!session)return false;
   /* Retries never reset the independent display timer or revive a stopped session. */
   if(session==m->session)return m->active;
-  if(!m->active)m->previous_page_id=previous_page_id;
+  if(m->active)return false;
+  m->previous_page_id=previous_page_id;
+  m->tap_pending=false;
   m->session=session;
   m->active=true;
   album_mode_wake(m,now);
@@ -35,6 +37,7 @@ bool album_mode_start(album_mode *m,uint32_t session,uint32_t previous_page_id,u
 bool album_mode_stop(album_mode *m,uint32_t session) {
   if(!session || session!=m->session)return false;
   m->active=false;
+  m->tap_pending=false;
   return true;
 }
 void album_mode_wake(album_mode *m,uint32_t now) {
@@ -46,7 +49,18 @@ void album_mode_wake(album_mode *m,uint32_t now) {
 bool album_mode_exit(album_mode *m,unsigned event) {
   if(!m->active || !(m->policy.exit_mask & event))return false;
   m->active=false;
+  m->tap_pending=false;
   return true;
+}
+unsigned album_mode_button(album_mode *m,uint32_t now,bool down,bool released,bool wake_only,bool blocked) {
+  if(!m->active || blocked || wake_only){m->tap_pending=false;return 0;}
+  if(m->tap_pending && (uint32_t)(now-m->tap_at)>350u){
+    m->tap_pending=false;
+    if(!down && !released && (m->policy.exit_mask&ALBUM_EXIT_SINGLE))return ALBUM_EXIT_SINGLE;
+  }
+  if(!released)return 0;
+  if(m->tap_pending){m->tap_pending=false;return (m->policy.exit_mask&ALBUM_EXIT_DOUBLE)?ALBUM_EXIT_DOUBLE:0;}
+  m->tap_pending=true;m->tap_at=now;return 0;
 }
 album_view album_mode_step(album_mode *m,uint32_t now,bool battery,bool scheduled_off,bool ota) {
   if(!m->active)return ALBUM_INACTIVE;

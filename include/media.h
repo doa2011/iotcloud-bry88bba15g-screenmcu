@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include "jpeg_image.h"
+#include "album_mode.h"
 typedef struct {
   uint32_t id, size, crc, received, at;
   uint16_t width, height;
@@ -24,6 +25,8 @@ typedef struct {
   uint32_t active, revision, decoded, decode_errors, pixel_crc, now, last_tick;
   uint32_t last_push_id, source_error;
   uint32_t album_id, decoded_id;
+  album_mode album;
+  album_view album_view_state;
   uint16_t width, height;
   bool presented, suspended, parked, source_ready;
   bool tap_pending, tap_page;
@@ -50,5 +53,9 @@ unsigned media_button(screen_media *, uint32_t now, bool down, bool released,
 void media_present(screen_media *);
 /* Restore the pinned album after a notification used the common RGB arena. */
 bool media_album_restore(screen_media *);
+unsigned media_album_mode_command(screen_media *, const uint8_t *, size_t,
+                                  uint32_t now, uint32_t previous_page_id);
+bool media_album_mode_exit(screen_media *, unsigned event);
+size_t media_album_mode_status(const screen_media *, uint8_t *, size_t);
 void media_source_failed(screen_media *, unsigned error);
 size_t media_status(const screen_media *, uint8_t *, size_t);

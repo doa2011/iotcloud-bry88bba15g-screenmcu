@@ -18,6 +18,8 @@ typedef struct {
   album_policy policy;
   uint32_t session, previous_page_id, wake_at;
   bool active, idle_expired, wake_grace;
+  bool tap_pending;
+  uint32_t tap_at;
 } album_mode;
 void album_policy_default(album_policy *);
 bool album_policy_valid(const album_policy *);
@@ -27,6 +29,8 @@ bool album_mode_start(album_mode *, uint32_t session, uint32_t previous_page_id,
 bool album_mode_stop(album_mode *, uint32_t session);
 void album_mode_wake(album_mode *, uint32_t now);
 bool album_mode_exit(album_mode *, unsigned event);
+unsigned album_mode_button(album_mode *, uint32_t now, bool down, bool released,
+                           bool wake_only, bool blocked);
 album_view album_mode_step(album_mode *, uint32_t now, bool battery,
                            bool scheduled_off, bool ota);
 unsigned album_mode_brightness(const album_mode *, album_view, unsigned ceiling);

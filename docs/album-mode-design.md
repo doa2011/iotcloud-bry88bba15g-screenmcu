@@ -49,3 +49,8 @@ This avoids changing SCN3 and existing page-control protocol semantics.
 5. Test both power modes, start while asleep, schedule boundaries, idle-off
    retaining mode, wake, gesture configuration, explicit stop, duplicate/stale
    commands, failed next frame, six ordinary pages, backup/restore, OTA regressions.
+
+## Confirmed defaults
+
+User confirmed high priority, external always on, battery five minutes, 30% brightness, single-click exit disabled, double-click and manual-page exit enabled. HA stop remains unconditional.
+The media owner now has session-fenced policy/start/stop/wake/frame handlers; application and wire dispatch integration follows. No hardware behavior change is claimed for this intermediate commit.
