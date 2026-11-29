@@ -52,6 +52,12 @@ bool album_mode_exit(album_mode *m,unsigned event) {
   m->tap_pending=false;
   return true;
 }
+bool album_mode_timeout(album_mode *m) {
+  if(!m || !m->active || !m->idle_expired)return false;
+  m->active=false;
+  m->tap_pending=false;
+  return true;
+}
 unsigned album_mode_button(album_mode *m,uint32_t now,bool down,bool released,bool wake_only,bool blocked) {
   if(!m->active || blocked || wake_only){m->tap_pending=false;return 0;}
   if(m->tap_pending && (uint32_t)(now-m->tap_at)>350u){
