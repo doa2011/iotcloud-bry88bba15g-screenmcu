@@ -9,12 +9,12 @@ enum { BANK_OFF,BANK_HEADER,BANK_DIRECTORY,BANK_READY,BANK_FAILED };
 static struct {
  sense_read_fn read;void *context;
  uint32_t base,capacity,bytes,end,received;
- unsigned state,count,index,previous,key,used,pending,loaded;
+ unsigned state,count,index,previous,key,used,pending,loaded,decoded;
  uint8_t directory[120*ENTRY];
  uint16_t offsets[120]; /* 0 = missing, 0xffff = rejected, else arena offset+1 */
  uint8_t arena[SENSE_CACHE_BYTES];
 } bank;
-_Static_assert(sizeof(bank)<16000u,"Sense loader exceeds SDRAM budget");
+_Static_assert(sizeof(bank)<20000u,"Sense loader exceeds SDRAM budget");
 static uint16_t u16(const uint8_t *p){return (uint16_t)(p[0]|(uint16_t)p[1]<<8);}
 void sense_assets_unmount(void){pack=NULL;count=0;bank.state=BANK_OFF;++generation;}
 unsigned sense_assets_generation(void){return generation;}
@@ -45,7 +45,7 @@ bool sense_assets_bind(sense_read_fn read,void *context,uint32_t base,uint32_t c
 }
 void sense_assets_select(unsigned key){
  if(bank.state==BANK_OFF||bank.key==key)return;
- bank.key=key;bank.used=bank.pending=bank.loaded=0;
+ bank.key=key;bank.used=bank.pending=bank.loaded=bank.decoded=0;
  memset(bank.offsets,0,sizeof(bank.offsets));
 }
 static bool read_at(uint32_t at,void *dst,size_t n){
@@ -67,8 +67,10 @@ bool sense_assets_poll(void){
   if(!read_at(HEADER+bank.index*ENTRY,e,ENTRY))return bank_fail();
   unsigned id=u16(e),w=u16(e+2),h=u16(e+4);
   uint32_t at=scene_u32(e+8),len=scene_u32(e+12);
-  if(id<=bank.previous||id>120||!w||!h||w>480||h>480||u16(e+6)||
-     at!=bank.end||at>bank.bytes||len!=w*h*3u||len>bank.bytes-at)return bank_fail();
+  unsigned codec=u16(e+6);
+  if(id<=bank.previous||id>120||!w||!h||w>480||h>480||codec>1||
+     at!=bank.end||at>bank.bytes||!len||len>bank.bytes-at||
+     (codec==0?len!=w*h*3u:(len%4||len>=w*h*3u)))return bank_fail();
   bank.previous=id;bank.end=at+len;
   if(++bank.index==bank.count){
    if(bank.end!=bank.bytes)return bank_fail();
@@ -79,17 +81,27 @@ bool sense_assets_poll(void){
  if(bank.state!=BANK_READY||!bank.pending)return false;
  unsigned i=bank.pending-1;const uint8_t *e=bank.directory+i*ENTRY;
  uint32_t len=scene_u32(e+12),at=scene_u32(e+8);
+ unsigned raw=u16(e+2)*u16(e+4)*3u,codec=u16(e+6);
  unsigned n=len-bank.loaded;if(n>SENSE_READ_SLICE)n=SENSE_READ_SLICE;
- if(!read_at(at+bank.loaded,bank.arena+bank.used+bank.loaded,n)){
-  bank.offsets[i]=UINT16_MAX;bank.pending=bank.loaded=0;return false;
- }
+ uint8_t compressed[SENSE_READ_SLICE];
+ uint8_t *dst=bank.arena+bank.used;
+ if(!read_at(at+bank.loaded,codec?compressed:dst+bank.loaded,n))goto reject;
+ if(codec){
+  for(unsigned j=0;j<n;j+=4){
+   unsigned run=compressed[j];
+   if(!run||run>(raw-bank.decoded)/3u)goto reject;
+   while(run--){
+    memcpy(dst+bank.decoded,compressed+j+1,3);bank.decoded+=3;
+   }
+  }
+ }else bank.decoded+=n;
  bank.loaded+=n;
  if(bank.loaded<len)return false;
- bool ok=scene_crc32(bank.arena+bank.used,len)==scene_u32(e+16);
- if(ok){bank.offsets[i]=(uint16_t)(bank.used+1);bank.used+=len;}
- else bank.offsets[i]=UINT16_MAX;
- bank.pending=bank.loaded=0;
- return ok;
+ if(bank.decoded!=raw||scene_crc32(dst,raw)!=scene_u32(e+16))goto reject;
+ bank.offsets[i]=(uint16_t)(bank.used+1);bank.used+=raw;
+ bank.pending=bank.loaded=bank.decoded=0;return true;
+reject:
+ bank.offsets[i]=UINT16_MAX;bank.pending=bank.loaded=bank.decoded=0;return false;
 }
 static bool bank_get(unsigned id,sense_sprite *out){
  if(bank.state!=BANK_READY||!id||!out)return false;
@@ -99,7 +111,7 @@ static bool bank_get(unsigned id,sense_sprite *out){
   unsigned off=bank.offsets[i];
   if(off==UINT16_MAX)return false;
   if(off){*out=(sense_sprite){bank.arena+off-1,u16(e+2),u16(e+4)};return true;}
-  if(!bank.pending&&scene_u32(e+12)<=sizeof(bank.arena)-bank.used)bank.pending=i+1;
+  if(!bank.pending&&(unsigned)u16(e+2)*u16(e+4)*3u<=sizeof(bank.arena)-bank.used)bank.pending=i+1;
   return false;
  }
  return false;

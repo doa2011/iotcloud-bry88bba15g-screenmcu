@@ -1073,6 +1073,44 @@ static void sense_cloud_draw(lv_draw_ctx_t *ctx,int x,int y,unsigned sprite,unsi
   sense_rect(ctx,x+30,y,44,45,c,alpha,22);
   sense_rect(ctx,x+54,y+13,35,29,c,alpha,16);
 }
+/* Approximate the original two moving gradient stops with twelve strips.
+ * Draw source texture through clipped strips; no extra alpha surface. */
+static void sense_streaks(lv_draw_ctx_t *ctx,const lv_area_t *a,uint32_t elapsed) {
+  if(elapsed<8000||elapsed>=9500)return;
+  unsigned fade=elapsed<9200?128u:128u*(9500-elapsed)/300u;
+  unsigned wipe=elapsed<=8100?0:elapsed>=8450?1000:(elapsed-8100)*1000/350;
+  int w=lv_area_get_width(a),h=lv_area_get_height(a);
+  int x=a->x1+w*100/500,y=a->y1+h*40/280,ww=w*295/500,hh=h*210/280;
+  sense_sprite sprite;
+  bool have=sense_assets_get(SENSE_ASSET_STREAKS,&sprite);
+  unsigned zoom=have?(unsigned)ww*256/sprite.width:0;
+  const lv_area_t *saved=ctx->clip_area;
+  for(unsigned k=0;k<12;k++){
+    unsigned center=(k*1000+500)/12;
+    if(center<wipe)continue;
+    unsigned alpha=fade;
+    if(center-wipe<100)alpha=alpha*(center-wipe)/100;
+    lv_area_t clip={x+(int)(k*ww/12),y,x+(int)((k+1)*ww/12)-1,y+hh-1};
+    if(clip.x1<saved->x1)clip.x1=saved->x1;
+    if(clip.y1<saved->y1)clip.y1=saved->y1;
+    if(clip.x2>saved->x2)clip.x2=saved->x2;
+    if(clip.y2>saved->y2)clip.y2=saved->y2;
+    if(clip.x1>clip.x2||clip.y1>clip.y2)continue;
+    ctx->clip_area=&clip;
+    if(have&&zoom)sense_sprite_draw(ctx,SENSE_ASSET_STREAKS,x,y,alpha,zoom,0);
+    else sense_line(ctx,x+(int)(k*ww/12)+3,y,x+(int)(k*ww/12)+3,y+hh,0xc8e8ff,alpha/3,2);
+    ctx->clip_area=saved;
+  }
+}
+static bool sense_wiper_sprite(lv_draw_ctx_t *ctx,int x,int y,int length,int angle){
+  sense_sprite sprite;
+  if(!sense_assets_get(SENSE_ASSET_WIPER,&sprite))return false;
+  lv_draw_img_dsc_t d;lv_draw_img_dsc_init(&d);
+  d.opa=255;d.zoom=(uint16_t)(length*256/sprite.height);
+  d.angle=(int16_t)(angle*10);d.pivot=(lv_point_t){sprite.width/2,0};d.antialias=0;
+  lv_area_t r={x-sprite.width/2,y,x-sprite.width/2+sprite.width-1,y+sprite.height-1};
+  lv_draw_img_decoded(ctx,&d,&r,sprite.data,LV_IMG_CF_TRUE_COLOR_ALPHA);return true;
+}
 static void sense_weather_draw(lv_event_t *e) {
   lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
   lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
@@ -1108,9 +1146,12 @@ static void sense_weather_draw(lv_event_t *e) {
       sense_line(ctx,x-2,y+2,x-2,y+9,0xffffff,alpha*3/4,2);
       sense_line(ctx,x+1,y-12,x+1,y,0xc8e8ff,alpha/3,1);break;
     case SENSE_WIPER:{
-      int pivot_x=a.x1+w/2,pivot_y=a.y1;
-      int dx=lv_trigo_sin(p.angle)*(h-5)/32767;
-      int dy=lv_trigo_sin(p.angle+90)*(h-5)/32767;
+      sense_streaks(ctx,&a,sense_weather_ui.frame-sense_weather_ui.timeline.start);
+      int pivot_x=a.x1+w/2,pivot_y=a.y1-h*20/280;
+      int length=h*270/280;
+      if(sense_wiper_sprite(ctx,pivot_x,pivot_y,length,p.angle))break;
+      int dx=-lv_trigo_sin(p.angle)*length/32767;
+      int dy=lv_trigo_sin(p.angle+90)*length/32767;
       sense_line(ctx,pivot_x,pivot_y,pivot_x+dx,pivot_y+dy,0x10161e,255,8);
       sense_line(ctx,pivot_x+dx/3,pivot_y+dy/3,pivot_x+dx,pivot_y+dy,0x627281,220,3);
       break;}

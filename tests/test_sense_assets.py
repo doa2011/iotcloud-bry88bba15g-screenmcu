@@ -27,6 +27,16 @@ class Assets(unittest.TestCase):
         self.assertEqual(pack[36:],data)
         with self.assertRaises(ValueError):
             m.build_pack([(17,1,1,b"" )])
+    def test_rle(self):
+        import struct, zlib
+        pixel=b"\x01\x02\xff"
+        raw=pixel*300
+        self.assertEqual(m.rle_pixels(raw), bytes([255])+pixel+bytes([45])+pixel)
+        p=m.build_pack([(17,300,1,raw)],True)
+        self.assertEqual(struct.unpack_from("<HHHHIII",p,16),(17,300,1,1,36,8,zlib.crc32(raw)))
+        self.assertEqual(p[36:],m.rle_pixels(raw))
+        p=m.build_pack([(17,1,1,pixel)],True)
+        self.assertEqual(struct.unpack_from("<H",p,22),(0,))
     def test_source_pin(self):
         data=b"abc"
         entry={"bytes":3,"git_blob":hashlib.sha1(b"blob 3\0abc").hexdigest(),"path":"test"}

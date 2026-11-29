@@ -2,12 +2,13 @@
 #include "scene.h"
 #include <assert.h>
 #include <string.h>
-static unsigned char pack[42],bad[42];
+static unsigned char pack[42],bad[42],rle[44];
+static size_t reader_size=sizeof(pack);
 static unsigned calls;
 static bool reader(void *ctx,uint32_t at,void *dst,size_t n){
  const uint8_t *p=ctx;
- assert(at>=0xf00000u&&at-0xf00000u<=sizeof(pack));
- assert(n<=SENSE_READ_SLICE&&n<=sizeof(pack)-(at-0xf00000u));
+ assert(at>=0xf00000u&&at-0xf00000u<=reader_size);
+ assert(n<=SENSE_READ_SLICE&&n<=reader_size-(at-0xf00000u));
  memcpy(dst,p+at-0xf00000u,n);calls++;return true;
 }
 int main(void){
@@ -39,5 +40,23 @@ int main(void){
  assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));assert(!sense_assets_poll());
  unsigned before=calls;assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));
  assert(!sense_assets_poll()&&calls==before);
+ sense_assets_unmount();
+ /* Compressed stream: 300 identical pixels split at the 255-run boundary. */
+ unsigned char raw[900];
+ for(unsigned j=0;j<sizeof(raw);j+=3){raw[j]=1;raw[j+1]=2;raw[j+2]=255;}
+ memcpy(rle,"IOTSNS01",8);scene_put32(rle+8,sizeof(rle));rle[12]=1;
+ rle[16]=SENSE_ASSET_RAIN;rle[18]=44;rle[19]=1;rle[20]=1;rle[22]=1;
+ scene_put32(rle+24,36);scene_put32(rle+28,8);scene_put32(rle+32,scene_crc32(raw,sizeof(raw)));
+ rle[36]=255;rle[37]=1;rle[38]=2;rle[39]=255;rle[40]=45;rle[41]=1;rle[42]=2;rle[43]=255;
+ reader_size=sizeof(rle);
+ assert(sense_assets_bind(reader,rle,0xf00000,sizeof(rle)));
+ assert(!sense_assets_poll()&&sense_assets_poll());
+ assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));
+ assert(sense_assets_poll()&&sense_assets_get(SENSE_ASSET_RAIN,&s));
+ assert(s.width==300&&s.height==1&&!memcmp(s.data,raw,sizeof(raw)));
+ /* Overlong run must not publish any partial pixels or overwrite arena. */
+ rle[40]=46;sense_assets_select(1);
+ assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));
+ assert(!sense_assets_poll()&&!sense_assets_get(SENSE_ASSET_RAIN,&s));
  sense_assets_unmount();
 }

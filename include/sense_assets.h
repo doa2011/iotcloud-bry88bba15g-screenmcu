@@ -15,7 +15,7 @@ unsigned sense_assets_generation(void);
  * A bounded arena retains selected sprites; misses fall back to vectors. */
 typedef bool (*sense_read_fn)(void *,uint32_t,void *,size_t);
 #define SENSE_READ_SLICE 256u
-#define SENSE_CACHE_BYTES 12288u
+#define SENSE_CACHE_BYTES 16384u
 bool sense_assets_bind(sense_read_fn,void *,uint32_t base,uint32_t capacity);
 void sense_assets_select(unsigned key);
 bool sense_assets_poll(void);

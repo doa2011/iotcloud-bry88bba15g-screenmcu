@@ -27,7 +27,21 @@ def verify_blob(data, entry):
     if len(data) != entry["bytes"] or digest != entry["git_blob"]:
         raise ValueError("source mismatch: " + entry["path"])
 
-def build_pack(entries):
+def rle_pixels(pixels):
+    """Runs of 1..255 identical RGB565+A8 pixels, four bytes per run."""
+    out = bytearray()
+    pos = 0
+    while pos < len(pixels):
+        value = pixels[pos:pos+3]
+        run = 1
+        while run < 255 and pos+3*(run+1) <= len(pixels) and pixels[pos+3*run:pos+3*(run+1)] == value:
+            run += 1
+        out.append(run)
+        out += value
+        pos += 3*run
+    return bytes(out)
+
+def build_pack(entries, compress=False):
     """Stable ID, dimensions, offset, length and CRC32 per sprite."""
     entries = sorted(entries, key=lambda e: e[0])
     if not 1 <= len(entries) <= 120:
@@ -38,9 +52,13 @@ def build_pack(entries):
     for ident, w, h, pixels in entries:
         if not previous < ident <= 120 or not (1 <= w <= 480 and 1 <= h <= 480) or len(pixels) != w*h*3:
             raise ValueError("invalid sprite")
-        directory += struct.pack("<HHHHIII", ident, w, h, 0, offset, len(pixels), zlib.crc32(pixels))
-        payload += pixels
-        offset += len(pixels)
+        encoded = rle_pixels(pixels) if compress else pixels
+        codec = int(len(encoded) < len(pixels))
+        if not codec:
+            encoded = pixels
+        directory += struct.pack("<HHHHIII", ident, w, h, codec, offset, len(encoded), zlib.crc32(pixels))
+        payload += encoded
+        offset += len(encoded)
         previous = ident
     return struct.pack("<8sIHH", b"IOTSNS01", offset, len(entries), 0) + directory + payload
 
@@ -51,7 +69,8 @@ def main():
     ap.add_argument("checkout", type=Path)
     ap.add_argument("output", type=Path)
     ap.add_argument("--max-side", type=int, default=160)
-    ap.add_argument("--device-small", action="store_true", help="Experimental small sprite profile for the 12 KiB resident cache")
+    ap.add_argument("--device-small", action="store_true", help="Experimental small sprite profile for the 16 KiB resident cache")
+    ap.add_argument("--compress", action="store_true", help="Use lossless RLE where smaller; requires async bank reader")
     ap.add_argument("--confirm-local-use", action="store_true", required=True)
     args = ap.parse_args()
     if not 16 <= args.max_side <= 480:
@@ -76,9 +95,11 @@ def main():
                             bytes=len(pixels), crc32=f"{zlib.crc32(pixels):08x}"))
     manifest = dict(schema=1, encoding="RGB565LE+A8", source_commit=lock["commit"],
                     total_bytes=sum(r["bytes"] for r in records), assets=records)
-    pack = build_pack(entries)
+    pack = build_pack(entries, args.compress)
     if args.device_small and len(pack) > 0x100000:
         raise ValueError("device-small pack exceeds candidate read-only bank")
+    manifest['pack_bytes'] = len(pack)
+    manifest['compression'] = 'optional-rle' if args.compress else 'raw'
     (args.output / "sense.pack").write_bytes(pack)
     (args.output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     print(f'{len(records)} assets, {manifest["total_bytes"]} decoded bytes')
