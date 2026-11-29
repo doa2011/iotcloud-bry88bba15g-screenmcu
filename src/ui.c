@@ -1347,7 +1347,7 @@ static bool native_album_visible(const screen_model *m) {
 bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_lit) {
   english=m->appearance.language==1;
   unsigned sprite_scene=m->weather.icon?m->weather.icon:weather_kind(m->weather.text);
-  sense_assets_select(sprite_scene|(m->page<<8));
+  sense_assets_select(sprite_scene|(m->page<<8)|(sense_night(m)?65536u:0));
   (void)demo;static uint64_t previous;static bool have;
   static struct {lv_obj_t *card;uint64_t content;} visible[8];
   static lv_obj_t *network,*battery_fill,*charging;

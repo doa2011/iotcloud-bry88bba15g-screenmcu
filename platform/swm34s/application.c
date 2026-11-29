@@ -302,7 +302,7 @@ static uint32_t maintenance_clock(void *context) {
 static void sensors_reset(void);
 static void media_board_maintenance_released(void);
 static void maintenance_activity(void *context, bool active) {
-  if(active)sense_install_cancel();
+  if(active&&normal_ready)sense_install_cancel();
   if (!active) {
     media_board_maintenance_released();
     /* abort_transfer() clears staged/state before invoking this callback.
