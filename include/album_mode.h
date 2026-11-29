@@ -29,6 +29,8 @@ bool album_mode_start(album_mode *, uint32_t session, uint32_t previous_page_id,
 bool album_mode_stop(album_mode *, uint32_t session);
 void album_mode_wake(album_mode *, uint32_t now);
 bool album_mode_exit(album_mode *, unsigned event);
+/* End a battery/external idle-expired session without user gesture policy. */
+bool album_mode_timeout(album_mode *);
 unsigned album_mode_button(album_mode *, uint32_t now, bool down, bool released,
                            bool wake_only, bool blocked);
 album_view album_mode_step(album_mode *, uint32_t now, bool battery,
