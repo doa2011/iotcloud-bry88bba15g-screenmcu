@@ -499,6 +499,30 @@ static void compact_widgets(void) {
  const char *dir=getenv("SCREEN_UI_EVIDENCE");
  if(dir){char path[1024];uint8_t bytes[SCENE_BYTES];assert(scene_encode(&model.scene,bytes));snprintf(path,sizeof(path),"%s/compact-widgets.bin",dir);FILE *f=fopen(path,"wb");assert(f);assert(fwrite(bytes,1,sizeof(bytes),f)==sizeof(bytes));fclose(f);}
 }
+
+static void htc_homepage(void) {
+ screen_init(&model);model.page=0;model.clock_valid=true;
+ model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
+ model.weather.valid=true;model.weather.expired=false;model.weather.fields=1;
+ model.weather.temperature=26;model.weather.icon=4;strcpy(model.weather.text,"Moderate rain");
+ screen_sample_set(&model,MET_CO2,680,true,120000);
+ screen_sample_set(&model,MET_TEMP,23.5f,true,120000);
+ screen_sample_set(&model,MET_PM25,8,true,120000);
+ assert(screen_ui(&model,120000,false));draw();
+ assert(find(lv_scr_act(),"10")&&find(lv_scr_act(),"38")&&find(lv_scr_act(),"26"));
+ assert(find(lv_scr_act(),"CO2")&&find(lv_scr_act(),"温度")&&find(lv_scr_act(),"PM2.5"));
+ assert(!find(lv_scr_act(),"湿度"));
+ assert(lv_anim_count_running()==0);
+ rain_icon(64);
+ model.second=27;assert(screen_ui(&model,121000,false));draw();
+ assert(lv_anim_count_running()==1); /* Only the seconds group flips. */
+ model.minute=39;model.second=0;
+ assert(screen_ui(&model,122000,false));draw();
+ assert(lv_anim_count_running()==2); /* Minute and second groups flip. */
+ model.hour=11;model.minute=0;model.second=0;
+ assert(screen_ui(&model,123000,false));draw();
+ assert(lv_anim_count_running()==3); /* All three groups change at hour rollover. */
+}
 static void status_icons(void) {
  scene(SC_VALUE,4,6);model.network=true;model.battery_valid=true;model.battery_percent=78;
  assert(screen_ui(&model,120000,false));draw();artifact("status-battery");
@@ -539,6 +563,7 @@ int main(void) {
  display.draw_buf=&buffer;display.flush_cb=flush;display.draw_ctx_init=screen_draw_ctx_init;lv_disp_drv_register(&display);
  fullscreen_photo();native_album_page();camera_alignment();tvoc_countdown();screen_init(&model);status_icons();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
  compact_layout();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
+ htc_homepage();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
  scene(SC_VALUE,2,2);screen_sample_set(&model,MET_CO2,628,true,120000);
  assert(screen_ui(&model,120000,false));draw();inside(card());
  lv_obj_t *value=find(card(),"628"),*title=find(card(),"CO2"),*unit=find(card(),"ppm");

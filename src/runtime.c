@@ -248,7 +248,7 @@ bool screen_runtime_offer(screen_runtime *s, uint32_t nonce) {
                                       SCREEN_CAP_MODULE_CONTROL | SCREEN_CAP_APPEARANCE |
                                       SCREEN_CAP_WALLPAPER | SCREEN_CAP_MULTI_UNITS |
                                       SCREEN_CAP_HIDE_TITLE | SCREEN_CAP_FONT_BANK |
-                                      SCREEN_CAP_LANGUAGE | SCREEN_CAP_CHART_POINTS | SCREEN_CAP_PAGE_RAIL | SCREEN_CAP_RESOURCE_IO | SCREEN_CAP_DISPLAY_DIAG | SCREEN_CAP_PAGE_CONTROL | SCREEN_CAP_COMPACT_WIDGETS | SCREEN_CAP_MEDIA | SCREEN_CAP_IMAGE | SCREEN_CAP_BINARY_LINK | SCREEN_CAP_URL_PUSH | SCREEN_CAP_PUSH_UPDATE | SCREEN_CAP_PUSH_POLICY | SCREEN_CAP_PAGE_POLICY);
+                                      SCREEN_CAP_LANGUAGE | SCREEN_CAP_CHART_POINTS | SCREEN_CAP_PAGE_RAIL | SCREEN_CAP_RESOURCE_IO | SCREEN_CAP_DISPLAY_DIAG | SCREEN_CAP_PAGE_CONTROL | SCREEN_CAP_COMPACT_WIDGETS | SCREEN_CAP_MEDIA | SCREEN_CAP_IMAGE | SCREEN_CAP_BINARY_LINK | SCREEN_CAP_URL_PUSH | SCREEN_CAP_PUSH_UPDATE | SCREEN_CAP_PUSH_POLICY | SCREEN_CAP_PAGE_POLICY | SCREEN_CAP_WEATHER_ICON);
   if (!used || !s->send(s->context, line, used)) {
     screen_caps_reset(&s->caps);
     return false;
@@ -335,11 +335,12 @@ void screen_runtime_tick(screen_runtime *s, uint32_t now) {
     } else {
       s->clock_epoch += seconds;
       s->clock_at += seconds * 1000;
-      uint64_t minute = ((int64_t)s->clock_epoch + s->timezone * 60) / 60;
+      uint64_t local_seconds = (int64_t)s->clock_epoch + s->timezone * 60;
       s->model.clock_valid = true;
-      s->model.local_day = (uint32_t)(((int64_t)s->clock_epoch + s->timezone * 60) / 86400);
-      s->model.hour = minute / 60 % 24;
-      s->model.minute = minute % 60;
+      s->model.local_day = (uint32_t)(local_seconds / 86400);
+      s->model.hour = local_seconds / 3600 % 24;
+      s->model.minute = local_seconds / 60 % 60;
+      s->model.second = local_seconds % 60;
     }
   }
   /* Latch expiry so data cannot become fresh again after a full uptime wrap. */
@@ -370,11 +371,12 @@ bool screen_runtime_clock(screen_runtime *s, uint32_t utc, int16_t offset,
     s->network_clock_at = now;
     s->network_clock = true;
   }
-  uint64_t minute = ((int64_t)utc + offset * 60) / 60;
+  uint64_t local_seconds = (int64_t)utc + offset * 60;
   s->model.clock_valid = true;
-  s->model.local_day = (uint32_t)(((int64_t)utc + offset * 60) / 86400);
-  s->model.hour = minute / 60 % 24;
-  s->model.minute = minute % 60;
+  s->model.local_day = (uint32_t)(local_seconds / 86400);
+  s->model.hour = local_seconds / 3600 % 24;
+  s->model.minute = local_seconds / 60 % 60;
+  s->model.second = local_seconds % 60;
   return true;
 }
 

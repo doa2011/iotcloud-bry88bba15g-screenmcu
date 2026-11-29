@@ -83,6 +83,8 @@ typedef struct {
   bool active;
 } scene_transaction;
 void scene_defaults(screen_scene *);
+/* Upgrade only the untouched legacy default homepage; preserve user layouts. */
+bool scene_home_migrate(screen_scene *);
 bool scene_validate(const screen_scene *);
 bool scene_requires_multi_units(const scene_item *);
 bool scene_requires_compact(const scene_item *);

@@ -7,6 +7,20 @@ int main(void){
  screen_scene s,out;scene_defaults(&s);uint8_t bytes[SCENE_BYTES];
  assert(scene_encode(&s,bytes)&&scene_decode(&out,bytes,sizeof(bytes)));
  assert(out.schema==3&&out.page[5].id==6);
+ /* The exact untouched legacy homepage migrates; custom page-zero layouts do not. */
+ screen_scene legacy=s;
+ legacy.item[1].x=0;legacy.item[1].y=2;legacy.item[1].w=2;legacy.item[1].h=2;
+ legacy.item[2].x=2;legacy.item[2].y=2;legacy.item[2].w=2;legacy.item[2].h=2;
+ legacy.item[3].x=0;legacy.item[3].y=4;legacy.item[3].w=2;legacy.item[3].h=2;
+ legacy.item[4].type=SC_VALUE;legacy.item[4].binding=SC_BIND_HUM;
+ legacy.item[4].x=2;legacy.item[4].y=4;legacy.item[4].w=2;legacy.item[4].h=2;
+ strcpy(legacy.item[4].title,"湿度");strcpy(legacy.item[4].unit,"%");
+ assert(scene_home_migrate(&legacy));
+ assert(legacy.item[1].y==3&&legacy.item[1].w==4&&legacy.item[1].h==1);
+ assert(legacy.item[2].y==5&&legacy.item[3].y==4);
+ assert(legacy.item[4].type==SC_WEATHER&&legacy.item[4].y==2&&legacy.item[4].w==4);
+ assert(!scene_home_migrate(&legacy));
+
  s.item[12].hide_title=1;
  assert(scene_encode(&s,bytes)&&scene_decode(&out,bytes,sizeof(bytes))&&out.item[12].hide_title==1);
  bytes[304+288*12+83]=2;assert(!scene_decode(&out,bytes,sizeof(bytes)));

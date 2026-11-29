@@ -38,7 +38,7 @@ typedef struct {
   unsigned head, count, page;
   uint32_t home_page_id;
   bool asleep, clock_valid, network;
-  unsigned hour, minute, battery_percent;
+  unsigned hour, minute, second, battery_percent;
   uint32_t local_day;
   bool battery_valid, charging;
   uint32_t last_minute, record_at;

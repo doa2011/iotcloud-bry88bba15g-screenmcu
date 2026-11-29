@@ -356,25 +356,25 @@ static void clock_date_text(const screen_model *m,char *b,size_t n) {
   } else snprintf(b,n,"%u月%u日 · 周%s",month,day,days[(m->local_day+4)%7]);
 }
 static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h) {
-  if(clock_home.card!=c) {
-    clock_home_reset();clock_home.card=c;
-    const int total=342,left=(w-total)/2,top=26;
-    clock_panel_create(&clock_home.panel[0],c,left,top,112,88,"--",&clock72);
-    lv_obj_t *sep=label(c,left+112,top,20,88,":",&clock72,INK);
-    lv_obj_set_style_text_align(sep,LV_TEXT_ALIGN_CENTER,0);
-    clock_panel_create(&clock_home.panel[1],c,left+132,top,112,88,"--",&clock72);
-    sep=label(c,left+244,top,20,88,":",&clock72,INK);
-    lv_obj_set_style_text_align(sep,LV_TEXT_ALIGN_CENTER,0);
-    clock_panel_create(&clock_home.panel[2],c,left+264,top+12,78,64,"--",screen_ui_font(44,true));
-    clock_home.date=label(c,0,154,w,40,"",&zh32,wc(3));
-    lv_obj_set_style_text_align(clock_home.date,LV_TEXT_ALIGN_CENTER,0);
-  }
   char hh[3],mm[3],ss[3],date[64];
   if(m->clock_valid) {
     snprintf(hh,sizeof(hh),"%02u",m->hour);
     snprintf(mm,sizeof(mm),"%02u",m->minute);
     snprintf(ss,sizeof(ss),"%02u",m->second);
   } else {strcpy(hh,"--");strcpy(mm,"--");strcpy(ss,"--");}
+  if(clock_home.card!=c) {
+    clock_home_reset();clock_home.card=c;
+    const int total=342,left=(w-total)/2,top=26;
+    clock_panel_create(&clock_home.panel[0],c,left,top,112,88,hh,&clock72);
+    lv_obj_t *sep=label(c,left+112,top,20,88,":",&clock72,INK);
+    lv_obj_set_style_text_align(sep,LV_TEXT_ALIGN_CENTER,0);
+    clock_panel_create(&clock_home.panel[1],c,left+132,top,112,88,mm,&clock72);
+    sep=label(c,left+244,top,20,88,":",&clock72,INK);
+    lv_obj_set_style_text_align(sep,LV_TEXT_ALIGN_CENTER,0);
+    clock_panel_create(&clock_home.panel[2],c,left+264,top+12,78,64,ss,screen_ui_font(44,true));
+    clock_home.date=label(c,0,154,w,40,"",&zh32,wc(3));
+    lv_obj_set_style_text_align(clock_home.date,LV_TEXT_ALIGN_CENTER,0);
+  }
   clock_panel_set(&clock_home.panel[0],hh);
   clock_panel_set(&clock_home.panel[1],mm);
   clock_panel_set(&clock_home.panel[2],ss);

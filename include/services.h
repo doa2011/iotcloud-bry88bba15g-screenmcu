@@ -36,7 +36,7 @@ typedef struct {
 typedef struct {
   bool valid, expired;
   uint32_t at, ttl, observed;
-  uint8_t fields;
+  uint8_t fields, icon;
   float temperature, feels, humidity, wind;
   char provider[17], location[49], text[49];
   weather_day days[3];

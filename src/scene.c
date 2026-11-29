@@ -139,10 +139,10 @@ void scene_defaults(screen_scene *s) {
   }
   scene_item items[] = {
       {1, 0, SC_CLOCK, 0, 0, 0, 4, 2, 0, "时钟", "", .text = ""},
-      {2, 0, SC_VALUE, SC_BIND_CO2, 0, 2, 2, 2, 0, "CO2", "ppm", .text = ""},
-      {3, 0, SC_VALUE, SC_BIND_PM25, 2, 2, 2, 2, 0, "PM2.5", "ug/m3", .text = ""},
-      {4, 0, SC_VALUE, SC_BIND_TEMP, 0, 4, 2, 2, 0, "温度", "C", .text = ""},
-      {5, 0, SC_VALUE, SC_BIND_HUM, 2, 4, 2, 2, 0, "湿度", "%", .text = ""},
+      {2, 0, SC_VALUE, SC_BIND_CO2, 0, 3, 4, 1, 0, "CO2", "ppm", .text = ""},
+      {3, 0, SC_VALUE, SC_BIND_PM25, 0, 5, 4, 1, 0, "PM2.5", "ug/m3", .text = ""},
+      {4, 0, SC_VALUE, SC_BIND_TEMP, 0, 4, 4, 1, 0, "温度", "C", .text = ""},
+      {5, 0, SC_WEATHER, 0, 0, 2, 4, 1, 0, "户外天气", "", .text = ""},
       {6, 1, SC_VALUE, SC_BIND_CO2, 0, 0, 2, 2, 0, "CO2", "ppm", .text = ""},
       {7, 1, SC_VALUE, SC_BIND_PM25, 2, 0, 2, 2, 0, "PM2.5", "ug/m3", .text = ""},
       {8, 1, SC_VALUE, SC_BIND_TEMP, 0, 2, 2, 2, 0, "温度", "C", .text = ""},
@@ -159,6 +159,45 @@ void scene_defaults(screen_scene *s) {
     s->item[i].hours = 24; s->item[i].series_count = 1;
   }
 }
+
+static scene_item *scene_item_by_id(screen_scene *s, uint16_t id) {
+  for (unsigned i = 0; i < s->count; i++)
+    if (s->item[i].id == id) return &s->item[i];
+  return NULL;
+}
+static bool legacy_home_item(const scene_item *it, unsigned type,
+                             unsigned binding, unsigned x, unsigned y,
+                             unsigned w, unsigned h, const char *title) {
+  return it && it->page == 0 && it->type == type && it->binding == binding &&
+         it->x == x && it->y == y && it->w == w && it->h == h &&
+         it->source == 0 && !strcmp(it->title, title);
+}
+bool scene_home_migrate(screen_scene *s) {
+  if (!s || s->schema != 3 || !s->pages) return false;
+  unsigned page_zero = 0;
+  for (unsigned i = 0; i < s->count; i++) page_zero += s->item[i].page == 0;
+  if (page_zero != 5 ||
+      !legacy_home_item(scene_item_by_id(s, 1), SC_CLOCK, 0, 0, 0, 4, 2, "时钟") ||
+      !legacy_home_item(scene_item_by_id(s, 2), SC_VALUE, SC_BIND_CO2, 0, 2, 2, 2, "CO2") ||
+      !legacy_home_item(scene_item_by_id(s, 3), SC_VALUE, SC_BIND_PM25, 2, 2, 2, 2, "PM2.5") ||
+      !legacy_home_item(scene_item_by_id(s, 4), SC_VALUE, SC_BIND_TEMP, 0, 4, 2, 2, "温度") ||
+      !legacy_home_item(scene_item_by_id(s, 5), SC_VALUE, SC_BIND_HUM, 2, 4, 2, 2, "湿度"))
+    return false;
+  scene_item *co2=scene_item_by_id(s,2),*pm25=scene_item_by_id(s,3);
+  scene_item *temp=scene_item_by_id(s,4),*weather=scene_item_by_id(s,5);
+  co2->x=0;co2->y=3;co2->w=4;co2->h=1;
+  pm25->x=0;pm25->y=5;pm25->w=4;pm25->h=1;
+  temp->x=0;temp->y=4;temp->w=4;temp->h=1;
+  weather->type=SC_WEATHER;weather->binding=0;
+  weather->x=0;weather->y=2;weather->w=4;weather->h=1;
+  weather->source=weather->chart=weather->binding2=weather->binding3=weather->additive=0;
+  weather->series_count=1;weather->value_mode=weather->hide_title=0;
+  weather->points=0;weather->image_source=weather->image_fit=0;
+  strcpy(weather->title,"户外天气");weather->unit[0]=0;weather->text[0]=0;
+  if (++s->revision == 0) s->revision=1;
+  return scene_validate(s);
+}
+
 size_t scene_wire_size(const screen_scene *s) {
   return s && s->schema == 3 ? SCENE_BYTES : 0;
 }

@@ -65,10 +65,11 @@ static bool getfloat(const uint8_t *p, float *out) {
 bool weather_receive(screen_weather *w, const uint8_t *p, size_t n,
                      uint32_t now) {
   /* Fixed v1 normalized weather, no API keys or provider-specific JSON. */
-  if (n != 353 || p[0] != SC_MSG_WEATHER || p[1] > 15)
+  if (n != 353 || p[0] != SC_MSG_WEATHER || (p[1] >> 4) > 8)
     return false;
   screen_weather v = {0};
-  v.fields = p[1];
+  v.fields = p[1] & 15;
+  v.icon = p[1] >> 4;
   v.observed = scene_u32(p + 2);
   v.ttl = scene_u32(p + 6);
   if (!v.ttl || v.ttl > 86400)
