@@ -302,6 +302,7 @@ static uint32_t maintenance_clock(void *context) {
 static void sensors_reset(void);
 static void media_board_maintenance_released(void);
 static void maintenance_activity(void *context, bool active) {
+  if(active)sense_install_cancel();
   if (!active) {
     media_board_maintenance_released();
     /* abort_transfer() clears staged/state before invoking this callback.
@@ -955,7 +956,8 @@ void screen_start(void) {
   /* Candidate bank: last MiB is outside current managed font/wallpaper/OTA
    * intervals. Read-only probe; no write permission or ownership inferred.
    * Only a valid Sense pack is accepted; otherwise built-in artwork remains. */
-  sense_assets_bind(board_nor_read,NULL,0xf00000u,0x100000u);
+  sense_assets_bind(board_nor_read,NULL,SENSE_NOR_BASE,SENSE_NOR_BYTES);
+  sense_install=(sense_install_state){.read=board_nor_read,.write=board_sense_write};
   stage(STAGE_LVGL);
   lv_init();
   board_lvgl_tick_start();
@@ -1022,7 +1024,7 @@ void screen_start(void) {
     uint32_t now = board_ms;
     screen_runtime_tick(&runtime, now);
     if (runtime.air_owned && !board_module_read(NULL)) air_stopped();
-    bool media_busy=maintenance_media_blocked(&maintenance)||wallpaper.active||font_bank.active;
+    bool media_busy=maintenance_media_blocked(&maintenance)||wallpaper.active||font_bank.active||sense_install_busy();
     media_tick(&media,now,power.asleep||
       (runtime.display.configured?runtime.display.target==0:power.brightness==0),media_busy);
     /* Dedicated view keeps the ordinary scene intact; old clients still use page six. */
@@ -1040,9 +1042,10 @@ void screen_start(void) {
       board_backlight_percent()&&!runtime.model.asleep&&!media_busy,media_link_state.ready);
     control_check();
     if (!maintenance_media_blocked(&maintenance)) {
+      sense_install_poll(now);
       font_bank_poll(&font_bank);
-      if(!font_bank.active&&!wallpaper.active){resources_start(&screen_font_resources);resources_poll(&screen_font_resources);}
-      wallpaper_poll(&wallpaper);
+      if(!font_bank.active&&!wallpaper.active&&!sense_install_busy()){resources_start(&screen_font_resources);resources_poll(&screen_font_resources);}
+      if(!sense_install_busy())wallpaper_poll(&wallpaper);
       if(!media_busy&&!media.active&&!font_bank.active&&!wallpaper.active&&
          !wallpaper.loading&&!wallpaper.reading&&
          screen_font_resources.state!=RESOURCE_LOADING&&

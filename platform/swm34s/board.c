@@ -778,6 +778,13 @@ bool board_nor_write(void *ctx,uint32_t a,const void *v,size_t n) {
   return a>=0x780000&&a<=0x7e8000&&n<=0x7e8000-a&&nor_program(a,v,n);
 }
 /* Optional wallpaper banks are isolated from factory images, fonts and OTA. */
+/* First installation only: caller checks entire candidate bank blank.
+ * No erase interface and no arbitrary address access. */
+bool board_sense_write(void *ctx,uint32_t a,const void *v,size_t n){
+  (void)ctx;
+  if(a<0xf00000u||a>=0x1000000u||!n||n>0x1000000u-a)return false;
+  return nor_program(a,v,n);
+}
 bool board_resource_write(void *ctx,uint32_t a,const void *v,size_t n) {
   (void)ctx;
   if(!((a>=0xa00000&&a<=0xa80000&&n<=0xa80000-a)||

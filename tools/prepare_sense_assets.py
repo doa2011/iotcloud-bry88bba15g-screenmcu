@@ -86,7 +86,7 @@ def main():
             side = args.max_side
             if args.device_small:
                 # Preserve recognizable icon silhouettes; smaller precipitation sprites.
-                side = min(side, 48 if entry['path'].startswith('Weather/weather_') else 24)
+                side = min(side, 64 if entry['path'].startswith('Weather/weather_') else 20)
             (w,h), pixels = convert(im, side)
         name = entry["path"].replace("/", "__") + ".rgb565a8"
         (args.output / name).write_bytes(pixels)

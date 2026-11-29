@@ -34,6 +34,14 @@ jobs:
       - run: node --test tests/ui_preview_model.mjs
       - run: python3 -m pip install Pillow==11.3.0
       - run: python3 tests/test_sense_assets.py
+      - uses: actions/checkout@v4
+        with:
+          repository: artemshuba/htchome
+          ref: 9f8c265cf2ee01626ab0a2139488a81b8052d26f
+          path: .deps/htchome
+          persist-credentials: false
+      - run: python3 tools/prepare_sense_assets.py .deps/htchome "$RUNNER_TEMP/sense-local" --device-small --compress --confirm-local-use
+      - run: python3 -c 'import json,os,pathlib; p=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"sense-local/manifest.json").read_text()); print("Real source PNGs",len(p["assets"]),"pack bytes",p["pack_bytes"]); assert len(p["assets"])==120'
 
   screen-firmware:
     name: Build SWM34S screen MCU firmware

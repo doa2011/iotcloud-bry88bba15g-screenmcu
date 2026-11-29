@@ -190,7 +190,7 @@ static bool sense_weather_icon(lv_draw_ctx_t *ctx,const lv_area_t *a,unsigned ki
   if(!sense_assets_get(id,&sprite))return false;
   unsigned max=sprite.width>sprite.height?sprite.width:sprite.height;
   unsigned zoom=(unsigned)lv_area_get_width(a)*256/max;
-  if(zoom>256)zoom=256;
+  if(zoom>2048)zoom=2048;
   int x=a->x1+(lv_area_get_width(a)-(int)(sprite.width*zoom/256))/2;
   int y=a->y1+(lv_area_get_height(a)-(int)(sprite.height*zoom/256))/2;
   return sense_sprite_draw(ctx,id,x,y,255,zoom,0);

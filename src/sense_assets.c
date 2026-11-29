@@ -129,3 +129,62 @@ bool sense_assets_get(unsigned id,sense_sprite *out){
  }
  return false;
 }
+
+sense_install_state sense_install;
+bool sense_install_busy(void){return sense_install.state>=SENSE_INSTALL_TRANSFER;}
+void sense_install_cancel(void){if(sense_install_busy())sense_install.state=SENSE_INSTALL_INVALID;}
+static uint32_t install_crc(uint32_t crc,const uint8_t *p,size_t n){
+ while(n--){crc^=*p++;for(unsigned i=0;i<8;i++)crc=(crc>>1)^((0u-(crc&1u))&0xedb88320u);}
+ return crc;
+}
+void sense_install_poll(uint32_t now){
+ sense_install_state *s=&sense_install;
+ if(!sense_install_busy())return;
+ if((int32_t)(now-s->deadline)>=0){s->state=SENSE_INSTALL_TIMEOUT;return;}
+ if(s->state!=SENSE_INSTALL_SCAN)return;
+ uint8_t check[256];
+ if(!s->read(s->context,SENSE_NOR_BASE+s->scanned,check,sizeof(check))){s->state=SENSE_INSTALL_IO;return;}
+ for(unsigned i=0;i<sizeof(check);i++)if(check[i]!=255){s->state=SENSE_INSTALL_OCCUPIED;return;}
+ s->scanned+=sizeof(check);
+ if(s->scanned==SENSE_NOR_BYTES){s->state=SENSE_INSTALL_TRANSFER;s->deadline=now+30000u;}
+}
+/* Query, begin (16-byte pack header + whole CRC), sequential chunk, commit,
+ * cancel. No arbitrary addresses. Read back every payload chunk; delay header
+ * publication until the whole CRC matches. Existing data always rejects begin. */
+bool sense_install_receive(const uint8_t *p,size_t n,uint32_t now,bool blocked,uint8_t reply[20]){
+ sense_install_state *s=&sense_install;
+ if(n<12||p[0]!=SCREEN_MSG_SENSE||p[1]!=1||p[2]>4||p[3])return false;
+ unsigned op=p[2];bool ok=false;uint32_t off=scene_u32(p+8);
+ if(op==0&&n==12)ok=true;
+ else if(op==4&&n==12){sense_install_cancel();ok=true;}
+ else if(!blocked&&op==1&&n==32&&!sense_install_busy()&&s->read&&s->write&&
+         !memcmp(p+12,"IOTSNS01",8)&&!u16(p+26)){
+  uint32_t total=scene_u32(p+20);unsigned count=u16(p+24);
+  if(count&&count<=120&&total>=16u+count*20u&&total<=SENSE_NOR_BYTES){
+   memcpy(s->header,p+12,16);s->total=total;s->received=16;s->expected=scene_u32(p+28);
+   s->crc=install_crc(~0u,s->header,16);s->scanned=0;s->deadline=now+300000u;
+   s->state=SENSE_INSTALL_SCAN;ok=true;
+  }
+ }else if(!blocked&&op==2&&s->state==SENSE_INSTALL_TRANSFER&&n>12&&n<=524&&
+          off==s->received&&n-12<=s->total-off){
+  uint8_t check[512];size_t bytes=n-12;
+  if(s->write(s->context,SENSE_NOR_BASE+off,p+12,bytes)&&
+     s->read(s->context,SENSE_NOR_BASE+off,check,bytes)&&!memcmp(check,p+12,bytes)){
+   s->crc=install_crc(s->crc,check,bytes);s->received+=(uint32_t)bytes;s->deadline=now+30000u;ok=true;
+  }else s->state=SENSE_INSTALL_IO;
+ }else if(!blocked&&op==3&&n==12&&s->state==SENSE_INSTALL_TRANSFER&&s->received==s->total){
+  if(~s->crc==s->expected){
+   uint8_t check[16];
+   /* Publish size/count first, then magic. No erase/program outside bank. */
+   ok=s->write(s->context,SENSE_NOR_BASE+8,s->header+8,8)&&
+      s->write(s->context,SENSE_NOR_BASE,s->header,8)&&
+      s->read(s->context,SENSE_NOR_BASE,check,16)&&!memcmp(check,s->header,16);
+   s->state=ok?SENSE_INSTALL_READY:SENSE_INSTALL_IO;
+   if(ok)sense_assets_bind(s->read,s->context,SENSE_NOR_BASE,SENSE_NOR_BYTES);
+  }else s->state=SENSE_INSTALL_INVALID;
+ }
+ memset(reply,0,20);reply[0]=SCREEN_MSG_SENSE_STATUS;reply[1]=1;reply[2]=ok?0:1;reply[3]=s->state;
+ scene_put32(reply+4,scene_u32(p+4));scene_put32(reply+8,s->received);
+ scene_put32(reply+12,s->expected);scene_put32(reply+16,s->scanned);
+ return true;
+}

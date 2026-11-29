@@ -1,6 +1,7 @@
 #include "runtime.h"
 #include "wallpaper.h"
 #include "font_bank.h"
+#include "sense_assets.h"
 #include "power.h"
 #include "media.h"
 #include <string.h>
@@ -93,18 +94,26 @@ static void receive(void *context, const char *line, size_t length) {
       char reply[128];size_t n=screen_link_encode(reply,sizeof(reply),s->caps.session,
                                ++s->tx_sequence,ack,sizeof(ack));
       if(n&&s->send)s->send(s->context,reply,n);
+    } else if (used && payload[0] == SCREEN_MSG_SENSE &&
+               (s->caps.capabilities & SCREEN_CAP_SENSE_INSTALL)) {
+      uint8_t status[20];
+      ok=sense_install_receive(payload,used,s->now,s->model.ota||font_bank.active||
+          wallpaper.active||media.active||media.album.active||media_current(&media),status);
+      char reply[128];size_t n=ok?screen_link_encode(reply,sizeof(reply),s->caps.session,
+                               ++s->tx_sequence,status,sizeof(status)):0;
+      if(n&&s->send)s->send(s->context,reply,n);
     } else if (used && payload[0] == SCREEN_MSG_FONT &&
                (s->caps.capabilities & SCREEN_CAP_FONT_BANK)) {
       uint8_t status[20];
       /* NOR writers cannot overlap, even for direct extension clients. */
-      if(used>2&&payload[2]==1&&wallpaper.active)return;
+      if(used>2&&payload[2]==1&&(wallpaper.active||sense_install_busy()))return;
       ok=font_bank_receive(&font_bank,payload,used,status);
       char reply[128];size_t n=ok?screen_link_encode(reply,sizeof(reply),s->caps.session,
                               ++s->tx_sequence,status,sizeof(status)):0;
       if(n&&s->send)s->send(s->context,reply,n);
     } else if (used && payload[0] == SCREEN_MSG_WALLPAPER &&
                (s->caps.capabilities & SCREEN_CAP_WALLPAPER)) {
-      if(used>2&&payload[2]==1&&font_bank.active)return;
+      if(used>2&&payload[2]==1&&(font_bank.active||sense_install_busy()))return;
       uint8_t status[20];ok=wallpaper_receive(&wallpaper,payload,used,status);
       char reply[128];size_t n=ok?screen_link_encode(reply,sizeof(reply),s->caps.session,
                               ++s->tx_sequence,status,sizeof(status)):0;
@@ -248,7 +257,7 @@ bool screen_runtime_offer(screen_runtime *s, uint32_t nonce) {
                                       SCREEN_CAP_MODULE_CONTROL | SCREEN_CAP_APPEARANCE |
                                       SCREEN_CAP_WALLPAPER | SCREEN_CAP_MULTI_UNITS |
                                       SCREEN_CAP_HIDE_TITLE | SCREEN_CAP_FONT_BANK |
-                                      SCREEN_CAP_LANGUAGE | SCREEN_CAP_CHART_POINTS | SCREEN_CAP_PAGE_RAIL | SCREEN_CAP_RESOURCE_IO | SCREEN_CAP_DISPLAY_DIAG | SCREEN_CAP_PAGE_CONTROL | SCREEN_CAP_COMPACT_WIDGETS | SCREEN_CAP_MEDIA | SCREEN_CAP_IMAGE | SCREEN_CAP_BINARY_LINK | SCREEN_CAP_URL_PUSH | SCREEN_CAP_PUSH_UPDATE | SCREEN_CAP_PUSH_POLICY | SCREEN_CAP_PAGE_POLICY | SCREEN_CAP_WEATHER_ICON);
+                                      SCREEN_CAP_LANGUAGE | SCREEN_CAP_CHART_POINTS | SCREEN_CAP_PAGE_RAIL | SCREEN_CAP_RESOURCE_IO | SCREEN_CAP_DISPLAY_DIAG | SCREEN_CAP_PAGE_CONTROL | SCREEN_CAP_COMPACT_WIDGETS | SCREEN_CAP_MEDIA | SCREEN_CAP_IMAGE | SCREEN_CAP_BINARY_LINK | SCREEN_CAP_URL_PUSH | SCREEN_CAP_PUSH_UPDATE | SCREEN_CAP_PUSH_POLICY | SCREEN_CAP_PAGE_POLICY | SCREEN_CAP_WEATHER_ICON | SCREEN_CAP_SENSE_INSTALL);
   if (!used || !s->send(s->context, line, used)) {
     screen_caps_reset(&s->caps);
     return false;
