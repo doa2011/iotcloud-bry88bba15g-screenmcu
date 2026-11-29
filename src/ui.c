@@ -325,7 +325,6 @@ static void clock_panel_create(clock_flip_panel *p,lv_obj_t *parent,int x,int y,
   lv_obj_set_style_border_opa(p->surface,LV_OPA_COVER,0);
   box(p->surface,0,h/2-1,w,2,GRID,0);
   p->face=box(p->surface,0,0,w,h,CARD,8);
-  lv_obj_add_flag(p->face,LV_OBJ_FLAG_CLIP_CORNER);
   p->value=label(p->face,0,0,w,h,value,font,INK);
   lv_obj_set_style_text_align(p->value,LV_TEXT_ALIGN_CENTER,0);
   lv_obj_set_style_text_letter_space(p->value,-2,0);
