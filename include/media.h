@@ -56,6 +56,7 @@ bool media_album_restore(screen_media *);
 unsigned media_album_mode_command(screen_media *, const uint8_t *, size_t,
                                   uint32_t now, uint32_t previous_page_id);
 bool media_album_mode_exit(screen_media *, unsigned event);
+bool media_album_mode_timeout(screen_media *);
 size_t media_album_mode_status(const screen_media *, uint8_t *, size_t);
 void media_source_failed(screen_media *, unsigned error);
 size_t media_status(const screen_media *, uint8_t *, size_t);
