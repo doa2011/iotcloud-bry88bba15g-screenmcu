@@ -181,17 +181,19 @@ static bool sense_sprite_draw(lv_draw_ctx_t *ctx,unsigned id,int x,int y,
   lv_draw_img_decoded(ctx,&d,&r,a.data,LV_IMG_CF_TRUE_COLOR_ALPHA);
   return true;
 }
-static bool sense_weather_icon(lv_draw_ctx_t *ctx,const lv_area_t *a,unsigned kind) {
+static bool sense_weather_icon(lv_draw_ctx_t *ctx,const lv_area_t *a,unsigned kind,bool night) {
   static const uint8_t ids[]={0,SENSE_ASSET_ICON_1,SENSE_ASSET_ICON_3,SENSE_ASSET_ICON_7,
     SENSE_ASSET_ICON_12,SENSE_ASSET_ICON_22,SENSE_ASSET_ICON_11,SENSE_ASSET_ICON_5,SENSE_ASSET_ICON_32};
   sense_sprite sprite;
-  if(kind>=sizeof(ids)||!sense_assets_get(ids[kind],&sprite))return false;
+  if(kind>=sizeof(ids))return false;
+  unsigned id=night&&kind==1?SENSE_ASSET_NIGHT:night&&kind==2?SENSE_ASSET_NIGHT_CLOUD:ids[kind];
+  if(!sense_assets_get(id,&sprite))return false;
   unsigned max=sprite.width>sprite.height?sprite.width:sprite.height;
   unsigned zoom=(unsigned)lv_area_get_width(a)*256/max;
   if(zoom>256)zoom=256;
   int x=a->x1+(lv_area_get_width(a)-(int)(sprite.width*zoom/256))/2;
   int y=a->y1+(lv_area_get_height(a)-(int)(sprite.height*zoom/256))/2;
-  return sense_sprite_draw(ctx,ids[kind],x,y,255,zoom,0);
+  return sense_sprite_draw(ctx,id,x,y,255,zoom,0);
 }
 static void draw_weather(lv_event_t *e) {
   unsigned flags=(uintptr_t)lv_event_get_user_data(e),kind=flags&15;
@@ -200,7 +202,21 @@ static void draw_weather(lv_event_t *e) {
   unsigned wet=flags&16?MUTED:colors[1];
   lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
   lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
-  if(!(flags&16)&&sense_weather_icon(ctx,&a,kind))return;
+  if(!(flags&16)&&sense_weather_icon(ctx,&a,kind,(flags&32)!=0))return;
+  if((flags&32)&&(kind==1||kind==2)){
+    /* Filled crescent from scanline spans; transparent cutout, no new cache. */
+    int size=lv_area_get_width(&a),r=size*27/100,cx=a.x1+size*49/100,cy=a.y1+size*43/100;
+    lv_draw_line_dsc_t d;lv_draw_line_dsc_init(&d);d.color=lv_color_hex(flags&16?MUTED:0xffe6ad);d.width=1;
+    for(int yy=-r;yy<=r;yy++){
+      int x=r;while(x*x+yy*yy>r*r)x--;
+      int cut=r-3,dy=yy+r/3;
+      if(dy*dy<=cut*cut){while(cut>0&&cut*cut+dy*dy>(r-3)*(r-3))cut--;cut=r/2-cut-1;if(cut<x)x=cut;}
+      int left=r;while(left*left+yy*yy>r*r)left--;
+      if(x< -left)continue;
+      lv_point_t p={cx-left,cy+yy},q={cx+x,cy+yy};lv_draw_line(ctx,&d,&p,&q);
+    }
+    if(kind==2)weather_cloud(ctx,&a,cloud);return;
+  }
   if(kind==1){weather_sun(ctx,&a,50,49,38,sun);return;}
   if(kind==2){weather_sun(ctx,&a,34,34,30,sun);weather_cloud(ctx,&a,cloud);return;}
   if(kind==3){weather_cloud(ctx,&a,cloud);return;}
@@ -232,12 +248,15 @@ static void draw_weather(lv_event_t *e) {
   }
   weather_line(ctx,&a,30,50,70,50,cloud);
 }
-static void weather_icon(lv_obj_t *parent,int x,int y,int size,uint8_t icon,
-                         const char *text,bool valid) {
+static void weather_icon_ex(lv_obj_t *parent,int x,int y,int size,uint8_t icon,
+                         const char *text,bool valid,bool night) {
   unsigned kind=icon>=1&&icon<=8?icon:weather_kind(text);
   lv_obj_t *o=box(parent,x,y,size,size,CARD,0);
   lv_obj_set_style_bg_opa(o,LV_OPA_TRANSP,0);
-  lv_obj_add_event_cb(o,draw_weather,LV_EVENT_DRAW_MAIN,(void*)(uintptr_t)(kind|(valid?0:16)));
+  lv_obj_add_event_cb(o,draw_weather,LV_EVENT_DRAW_MAIN,(void*)(uintptr_t)(kind|(valid?0:16)|(night?32:0)));
+}
+static void weather_icon(lv_obj_t *parent,int x,int y,int size,uint8_t icon,const char *text,bool valid){
+  weather_icon_ex(parent,x,y,size,icon,text,valid,false);
 }
 static const lv_font_t *fit_font(const char *,unsigned,bool,int,int);
 static const lv_font_t *fit_font(const char *,unsigned,bool,int,int);
@@ -388,16 +407,19 @@ static void clock_paint(clock_flip_panel *p,uint32_t elapsed) {
     }
     /* Two independent card halves and a shaded moving face, not a whole-card
      * squash. The moving face samples every source row in perspective height. */
-    unsigned shade=src_y<half?54u-(unsigned)src_y*13u/(unsigned)half:
-                    34u+(unsigned)(src_y-half)*12u/(unsigned)half;
-    unsigned fg=238;
+    unsigned shade=src_y<half?49u-(unsigned)src_y*29u/(unsigned)half:
+                    22u+(unsigned)(src_y-half)*21u/(unsigned)half;
+    unsigned fg=src_y<half?247:222;
     if(flap){shade=shade*(255-pose.shade)/255;fg=fg*(255-pose.shade/2)/255;}
     for(int x=0;x<p->w;x++){
       unsigned pos=(unsigned)(src_y*p->w+x);
       unsigned a=((mask[pos/4u]>>((3u-pos%4u)*2u))&3u)*85u;
       unsigned v=(shade*(255-a)+fg*a+127)/255;
-      if(y==half-1||y==half)v=17;
-      if(x==0||x==p->w-1||y==0||y==p->h-1)v=76;
+      if(y==half-1||y==half)v=8;
+      if(y==half+1)v=43;
+      if(x==0||x==p->w-1||y==p->h-1)v=14;
+      if(y==0&&x>3&&x<p->w-4)v=85;
+      if((x<4||x>=p->w-4)&&y>=half-5&&y<=half+5)v=105;
       p->pixels[y*p->w+x].full=(uint16_t)(((v>>3)<<11)|((v>>2)<<5)|(v>>3));
     }
   }
@@ -430,11 +452,13 @@ static void clock_panel_create(clock_flip_panel *p,lv_obj_t *parent,int x,int y,
   unsigned slot=(unsigned)(p-clock_home.panel);
   if(slot<2){p->old_mask=flip_main_masks[slot][0];p->new_mask=flip_main_masks[slot][1];p->pixels=flip_main_pixels[slot];}
   else {p->old_mask=flip_sec_masks[0];p->new_mask=flip_sec_masks[1];p->pixels=flip_sec_pixels;}
-  p->surface=box(parent,x,y,w,h,CARD,8);
+  unsigned zoom=320;
+  p->surface=box(parent,x,y,w*zoom/256,h*zoom/256,0x17191d,8);
   p->descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=(unsigned)w,.h=(unsigned)h},
     .data_size=(unsigned)w*h*2u,.data=(const uint8_t *)p->pixels};
   p->image=lv_img_create(p->surface);lv_img_set_src(p->image,&p->descriptor);
-  lv_obj_set_pos(p->image,0,0);lv_img_set_antialias(p->image,false);
+  lv_obj_set_pos(p->image,0,0);lv_img_set_pivot(p->image,0,0);
+  lv_img_set_zoom(p->image,zoom);lv_img_set_antialias(p->image,true);
   strcpy(p->current,value);strcpy(p->next,value);
   clock_mask(p,value,p->new_mask);
   memcpy(p->old_mask,p->new_mask,FLIP_MASK_BYTES((size_t)w*h));
@@ -473,15 +497,11 @@ static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h) {
   } else {strcpy(hh,"--");strcpy(mm,"--");strcpy(ss,"--");}
   if(clock_home.card!=c) {
     clock_home_reset();clock_home.card=c;
-    const int total=342,left=(w-total)/2,top=26;
+    const int total=397,left=(w-total)/2,top=16;
     clock_panel_create(&clock_home.panel[0],c,left,top,112,88,hh,&clock72);
-    lv_obj_t *sep=label(c,left+112,top,20,88,":",&clock72,INK);
-    lv_obj_set_style_text_align(sep,LV_TEXT_ALIGN_CENTER,0);
-    clock_panel_create(&clock_home.panel[1],c,left+132,top,112,88,mm,&clock72);
-    sep=label(c,left+244,top,20,88,":",&clock72,INK);
-    lv_obj_set_style_text_align(sep,LV_TEXT_ALIGN_CENTER,0);
-    clock_panel_create(&clock_home.panel[2],c,left+264,top+12,FLIP_SEC_W,FLIP_SEC_H,ss,screen_ui_font(44,true));
-    clock_home.date=label(c,0,154,w,40,"",&zh32,wc(3));
+    clock_panel_create(&clock_home.panel[1],c,left+150,top,112,88,mm,&clock72);
+    clock_panel_create(&clock_home.panel[2],c,left+300,top+30,FLIP_SEC_W,FLIP_SEC_H,ss,screen_ui_font(44,true));
+    clock_home.date=label(c,0,138,w,40,"",&zh32,wc(3));
     lv_obj_set_style_text_align(clock_home.date,LV_TEXT_ALIGN_CENTER,0);
   }
   bool animate=!m->asleep&&!m->ota&&!media.album.active;
@@ -772,6 +792,40 @@ static void chart(lv_obj_t *c,const screen_model *m,const scene_item *it,
 static bool fullscreen_image(const scene_item *it) {
   return it->type==SC_IMAGE && it->image_fit==2 && !it->x && !it->y && it->w==4 && it->h==6;
 }
+/* Match the existing five-item default layout; custom layouts keep their grid. */
+static bool sense_default_home(const screen_model *m){
+  if(m->page!=0)return false;
+  unsigned mask=0,count=0;
+  for(unsigned i=0;i<m->scene.count;i++){
+    const scene_item *it=&m->scene.item[i];if(it->page!=0)continue;count++;
+    if(it->x||it->w!=4||it->source||it->hide_title)continue;
+    if(it->id==1&&it->type==SC_CLOCK&&it->y==0&&it->h==2)mask|=1;
+    if(it->id==5&&it->type==SC_WEATHER&&it->y==2&&it->h==1)mask|=2;
+    if(it->type==SC_VALUE&&it->h==1&&it->value_mode==0){
+      if(it->id==2&&it->binding==MET_CO2&&it->y==3)mask|=4;
+      if(it->id==4&&it->binding==MET_TEMP&&it->y==4)mask|=8;
+      if(it->id==3&&it->binding==MET_PM25&&it->y==5)mask|=16;
+    }
+  }
+  return count==5&&mask==31;
+}
+static bool sense_night(const screen_model *m){
+  /* Temporary local-clock heuristic; provider/location day-night data will
+   * replace this once the negotiated weather schema supports it. */
+  return m->clock_valid&&(m->hour<6||m->hour>=19);
+}
+static void sense_home_weather(lv_obj_t *c,const screen_model *m,const scene_item *it,int w,int h){
+  const screen_weather *v=&m->weather;bool good=v->valid&&!v->expired;
+  char b[32]="--";if(good&&(v->fields&1))snprintf(b,sizeof(b),"%.0f°",(double)v->temperature);
+  weather_icon_ex(c,8,12,160,v->icon,v->text,good,sense_night(m));
+  lv_obj_t *o=label(c,180,8,w-180,44,v->location[0]?v->location:it->title,&zh32,wc(1));
+  lv_obj_set_style_text_align(o,LV_TEXT_ALIGN_RIGHT,0);
+  const lv_font_t *font=fit_font(b,104,true,w-180,108);
+  o=label(c,180,55,w-180,font->line_height,b,font,good?wc(2):MUTED);
+  lv_obj_set_style_text_align(o,LV_TEXT_ALIGN_RIGHT,0);
+  o=label(c,180,h-48,w-180,42,v->expired?"已过期":good?screen_weather_text(english,v->text):"--",&zh32,wc(4));
+  lv_obj_set_style_text_align(o,LV_TEXT_ALIGN_RIGHT,0);
+}
 static lv_obj_t *component(lv_obj_t *root,const screen_model *m,const scene_item *it,uint32_t now,lv_obj_t *existing) {
   if(existing&&it->type==SC_IMAGE&&stream.width&&stream.height) {
     lv_obj_t *clip=lv_obj_get_child(existing,-1);
@@ -787,6 +841,12 @@ static lv_obj_t *component(lv_obj_t *root,const screen_model *m,const scene_item
   }
   int x=UI_MARGIN+it->x*UI_COLUMN_PITCH,y=UI_GRID_TOP+it->y*UI_ROW_PITCH;
   int w=it->w*UI_COLUMN_PITCH-UI_GRID_GAP,h=it->h*UI_ROW_PITCH-UI_GRID_GAP;
+  bool home=sense_default_home(m)&&it->page==0;
+  if(home){
+    if(it->type==SC_CLOCK){y=UI_GRID_TOP;h=UI_SENSE_CLOCK_H;}
+    else if(it->type==SC_WEATHER){y=UI_GRID_TOP+UI_SENSE_CLOCK_H+UI_SENSE_GAP;h=UI_SENSE_WEATHER_H;}
+    else {y=UI_SENSE_SENSOR_TOP+(it->y-3)*(UI_SENSE_SENSOR_H+UI_SENSE_GAP);h=UI_SENSE_SENSOR_H;}
+  }
   bool clock=it->type==SC_CLOCK;
   bool camera_row=it->type==SC_IMAGE&&it->x==0&&it->w==4;
   bool monitor=camera_row&&it->h==6;
@@ -854,7 +914,13 @@ static lv_obj_t *component(lv_obj_t *root,const screen_model *m,const scene_item
     const char *unit=it->unit;if(local)unit=metric_unit(it->binding);
     if(grade||it->binding==MET_HCHO)unit="";
     if(warming)unit=english?"Wait":"等待";
-    value_card(c,it,title,!local&&d&&!fresh?"已过期":unit,b,grade,color,w,h);
+    if(home){
+      label(c,0,0,150,30,title,screen_ui_font(28,false),wc(1));
+      label(c,0,33,150,28,unit,screen_ui_font(20,false),wc(3));
+      const lv_font_t *font=fit_font(b,52,true,w-160,h);
+      lv_obj_t *o=label(c,160,(h-font->line_height)/2,w-160,font->line_height,b,font,color);
+      lv_obj_set_style_text_align(o,LV_TEXT_ALIGN_RIGHT,0);
+    }else value_card(c,it,title,!local&&d&&!fresh?"已过期":unit,b,grade,color,w,h);
   } else if(it->type==SC_TEXT) {
     const char *body=fresh?d->text:it->text[0]?it->text:d?"已过期":"--";
     int top=it->hide_title?0:52;
@@ -862,7 +928,7 @@ static lv_obj_t *component(lv_obj_t *root,const screen_model *m,const scene_item
   } else if(it->type==SC_LINE||it->type==SC_BAR||it->type==SC_PIE) {
     chart(c,m,it,d,now,w,h);
   } else if(it->type==SC_WEATHER) {
-    weather_card(c,&m->weather,it,w,h);
+    if(home)sense_home_weather(c,m,it,w,h);else weather_card(c,&m->weather,it,w,h);
   } else if(it->type==SC_REMINDERS) {
     unsigned row=0;int top=it->hide_title?0:52;
     for(unsigned i=0;i<REMINDER_MAX;i++)if(m->reminders[i].unread&&top+(int)row*174<h-40) {
@@ -920,6 +986,7 @@ static uint64_t content_hash(const screen_model *m,const scene_item *it,uint32_t
       hash=hash_bytes(hash,text,strlen(text));if(it->binding==MET_TVOC){HASH(m->tvoc_level);if(!valid)HASH(m->tvoc_warmup_seconds_remaining);}
     } else if(it->type==SC_WEATHER) {
       HASH(m->weather.valid);HASH(m->weather.expired);
+      if(sense_default_home(m)){bool night=sense_night(m);HASH(night);}
       /* Provider refresh timestamps do not change the displayed forecast. */
       hash=hash_bytes(hash,&m->weather.fields,sizeof(m->weather)-offsetof(screen_weather,fields));
     }
@@ -1225,7 +1292,7 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
     if(end>sense_weather_ui.end)sense_weather_ui.end=end;
   }
   sense_weather_ui.frame=start;
-  sense_weather_ui.layer=box(root,UI_MARGIN,UI_GRID_TOP,UI_GRID_WIDTH,3*UI_ROW_PITCH-UI_GRID_GAP,0,0);
+  sense_weather_ui.layer=box(root,UI_MARGIN,UI_GRID_TOP,UI_GRID_WIDTH,sense_default_home(m)?UI_SENSE_SENSOR_TOP-UI_GRID_TOP-UI_SENSE_GAP:3*UI_ROW_PITCH-UI_GRID_GAP,0,0);
   lv_obj_set_style_bg_opa(sense_weather_ui.layer,LV_OPA_TRANSP,0);
   lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(sense_weather_ui.layer,sense_weather_draw,LV_EVENT_DRAW_MAIN,NULL);

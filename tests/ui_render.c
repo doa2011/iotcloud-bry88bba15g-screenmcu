@@ -515,7 +515,7 @@ static void htc_homepage(void) {
  assert(screen_ui(&model,120000,false));draw();artifact("sense-clock-static");
  assert(find(lv_scr_act(),"CO2")&&find(lv_scr_act(),"温度")&&find(lv_scr_act(),"PM2.5"));
  assert(!find(lv_scr_act(),"湿度"));assert(lv_anim_count_running()==0);
- rain_icon(64);
+ rain_icon(160);
  memcpy(image,frame,sizeof(frame));
  model.second=27;assert(screen_ui(&model,121000,false));draw();
  assert(lv_anim_count_running()==1);
@@ -568,7 +568,7 @@ static void sense_weather_render(void) {
  memcpy(image,frame,sizeof(frame));
  lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-rain");
  assert(memcmp(image,frame,sizeof(frame)));
- const unsigned sensor_start=(UI_GRID_TOP+3*UI_ROW_PITCH)*SCREEN_WIDTH;
+ const unsigned sensor_start=UI_SENSE_SENSOR_TOP*SCREEN_WIDTH;
  assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
  lv_tick_inc(5000);lv_timer_handler();draw();artifact("sense-weather-wiper");
  lv_tick_inc(60000);lv_timer_handler();draw();artifact("sense-weather-finished");
