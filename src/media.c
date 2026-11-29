@@ -641,6 +641,10 @@ bool media_album_mode_exit(screen_media *m,unsigned event) {
   if(!album_mode_exit(&m->album,event))return false;
   album_clear_view(m);return true;
 }
+bool media_album_mode_timeout(screen_media *m) {
+  if(!m || !album_mode_timeout(&m->album))return false;
+  album_clear_view(m);return true;
+}
 unsigned media_album_mode_command(screen_media *m,const uint8_t *p,size_t n,
                                   uint32_t now,uint32_t previous_page_id) {
   if(!n)return MEDIA_RANGE;
