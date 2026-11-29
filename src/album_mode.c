@@ -72,6 +72,16 @@ album_view album_mode_step(album_mode *m,uint32_t now,bool battery,bool schedule
   if(!m->active)return ALBUM_INACTIVE;
   /* No album operation may override the update owner. */
   if(ota)return ALBUM_OTA_BLOCKED;
+  /* Start the independent idle clock when the power source changes.
+   * In particular, unplugging after a long docked session must grant the
+   * full battery_minutes interval rather than expiring immediately. */
+  if(!m->battery_mode_known || m->battery_mode!=battery){
+    m->battery_mode=battery;
+    m->battery_mode_known=true;
+    m->wake_at=now;
+    m->idle_expired=false;
+    m->wake_grace=true;
+  }
   unsigned minutes=battery?m->policy.battery_minutes:m->policy.external_minutes;
   uint32_t elapsed=now-m->wake_at;
   if(elapsed>=ALBUM_START_GRACE_MS)m->wake_grace=false;
