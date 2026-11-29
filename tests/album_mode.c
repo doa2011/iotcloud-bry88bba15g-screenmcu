@@ -31,6 +31,8 @@ int main(void) {
   assert(album_mode_start(&m,22,99,90000) && m.wake_at==200 && m.previous_page_id==88);
   assert(album_mode_step(&m,120200,false,false,false)==ALBUM_IDLE_OFF && m.active);
   assert(album_mode_step(&m,130000,false,true,false)==ALBUM_IDLE_OFF && m.active);
+  assert(album_mode_timeout(&m) && !m.active && !m.tap_pending);
+  assert(!album_mode_timeout(&m));
   album_mode_wake(&m,140000);
   assert(album_mode_step(&m,140000,false,true,false)==ALBUM_VISIBLE);
   assert(!album_mode_stop(&m,11));
