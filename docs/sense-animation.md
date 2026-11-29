@@ -1,0 +1,22 @@
+# HTC Home 2.x reference port
+Pinned reference: https://github.com/artemshuba/htchome/tree/9f8c265cf2ee01626ab0a2139488a81b8052d26f/v2/Widgets/WeatherClockWidget
+
+The Apache-2.0 repository license is recorded at https://github.com/artemshuba/htchome/blob/9f8c265cf2ee01626ab0a2139488a81b8052d26f/LICENSE.md. Rights to individual HTC-like third-party graphics have not been independently established. No upstream PNGs are copied into this repository or CI artifacts. The converter consumes a locally supplied checkout; do not redistribute its output without appropriate rights.
+
+## Round 1
+- Fixed pool of 40 tracks; deterministic elapsed-time sampling, including finite cloud, rain, glass, snow, rain cloud, wiper, lightning, frost and icicle sequences.
+- Original reference code categories and durations; bounded approximations for stochastic movement. Severe storm plus frost can exceed pool capacity (rain count reduced).
+- Integer projected half-page timing is an approximation, not the full LVGL compositor.
+- All 120 source PNG paths and Git blob identities are pinned. Local converter verifies source bytes, preserves alpha and emits RGB565LE+A8, plus manifest.
+- No NOR address allocation, rendering integration or ESP32 protocol change in this round. Existing album firmware remains untouched.
+- Next: renderer, actual local asset size measurements, independent clock half-page rendering, richer provider code mapping, preview captures and board timing.
+
+Reference files: WeatherClock.xaml.cs, FlipClockControl.xaml, WeatherAnimation/{Cloud,RainCloud,Raindrop,Raindrop2,RainWiper,Snowflake,Lightning,Icicle}.xaml and corresponding C# files.
+
+Local conversion (requires Pillow):
+```sh
+git clone https://github.com/artemshuba/htchome
+git -C htchome checkout 9f8c265cf2ee01626ab0a2139488a81b8052d26f
+python tools/prepare_sense_assets.py htchome out/sense --confirm-local-use
+```
+No produced files are a flashable resource bank.

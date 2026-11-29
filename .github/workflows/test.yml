@@ -24,6 +24,8 @@ jobs:
       - run: cmake --build build -j4
       - run: ctest --test-dir build --output-on-failure
       - run: node --test tests/ui_preview_model.mjs
+      - run: python3 -m pip install Pillow==11.3.0
+      - run: python3 tests/test_sense_assets.py
 
   screen-firmware:
     name: Build SWM34S screen MCU firmware

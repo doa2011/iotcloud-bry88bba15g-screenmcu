@@ -1,0 +1,33 @@
+#include "sense_animation.h"
+#include <assert.h>
+#include <stdio.h>
+static unsigned count(const sense_timeline *t,unsigned kind){
+ unsigned n=0;for(unsigned i=0;i<t->count;i++)n+=t->tracks[i].kind==kind;return n;
+}
+int main(void){
+ sense_timeline t;sense_pose p;
+ sense_start(&t,3,false,100,5,true);
+ assert(t.count==5&&count(&t,SENSE_CLOUD)==5);
+ assert(sense_sample(&t,0,100,&p)&&p.opacity==0&&p.x==-50);
+ assert(!sense_sample(&t,0,100+t.tracks[0].duration*5,&p));
+ sense_start(&t,12,false,UINT32_MAX-100,8,true);
+ assert(count(&t,SENSE_RAIN)==30&&count(&t,SENSE_GLASS)==4&&count(&t,SENSE_WIPER)==1);
+ unsigned w=0;while(t.tracks[w].kind!=SENSE_WIPER)w++;
+ assert(!sense_sample(&t,w,t.start+7999,&p));
+ assert(sense_sample(&t,w,t.start+8000,&p)&&p.angle==170);
+ assert(sense_sample(&t,w,t.start+8800,&p)&&p.angle==-170);
+ assert(!sense_sample(&t,w,t.start+9600,&p));
+ sense_start(&t,16,true,0,42,true);
+ assert(t.count<=SENSE_MAX_TRACKS&&count(&t,SENSE_LIGHTNING)==2&&count(&t,SENSE_FROST)==1);
+ unsigned l=0;while(t.tracks[l].kind!=SENSE_LIGHTNING)l++;
+ unsigned begin=t.tracks[l].begin;
+ assert(sense_sample(&t,l,begin+210,&p)&&p.opacity==255);
+ assert(!sense_sample(&t,l,begin+560,&p));
+ sense_start(&t,22,false,0,42,false);assert(count(&t,SENSE_SNOW)==30);
+ sense_start(&t,11,false,0,42,false);assert(t.count==0);
+ sense_flip_pose a=sense_flip(0),b=sense_flip(500);
+ assert(a.height==1000&&!a.back&&b.height==1000&&b.back);
+ unsigned min=1001;for(unsigned i=0;i<=500;i++){sense_flip_pose f=sense_flip(i);assert(f.height<=1000);if(f.height<min)min=f.height;}
+ assert(min<10);
+ puts("Sense timing: finite particles, wraparound, wiper, lightning, flip projection");
+}
