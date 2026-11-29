@@ -18,6 +18,7 @@ typedef struct {
   album_policy policy;
   uint32_t session, previous_page_id, wake_at;
   bool active, idle_expired, wake_grace;
+  bool battery_mode_known, battery_mode;
   bool tap_pending;
   uint32_t tap_at;
 } album_mode;
