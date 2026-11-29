@@ -33,6 +33,7 @@ int main(void) {
   assert(album_mode_step(&m,130000,false,true,false)==ALBUM_IDLE_OFF && m.active);
   assert(album_mode_timeout(&m) && !m.active && !m.tap_pending);
   assert(!album_mode_timeout(&m));
+  assert(album_mode_start(&m,23,88,140000));
   album_mode_wake(&m,140000);
   assert(album_mode_step(&m,140000,false,true,false)==ALBUM_VISIBLE);
   assert(!album_mode_stop(&m,11));
