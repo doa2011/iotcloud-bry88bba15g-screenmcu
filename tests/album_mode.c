@@ -40,8 +40,20 @@ int main(void) {
   assert(album_mode_exit(&m,ALBUM_EXIT_DOUBLE) && !m.active);
   assert(album_mode_start(&m,33,55,UINT32_MAX-1000u));
   assert(album_mode_step(&m,58999,true,false,false)==ALBUM_VISIBLE);
-  assert(album_mode_step(&m,299000,true,false,false)==ALBUM_IDLE_OFF && m.active);
+  assert(m.wake_at==58999u);
+  assert(album_mode_step(&m,358999,true,false,false)==ALBUM_IDLE_OFF && m.active);
   assert(album_mode_exit(&m,ALBUM_EXIT_MANUAL_PAGE));
+  /* A long docked session with external timeout disabled must receive a full
+   * five minutes after unplugging, not inherit time elapsed on the dock. */
+  p.external_minutes=0;p.battery_minutes=5;
+  assert(album_mode_configure(&m,&p));
+  assert(album_mode_start(&m,44,55,400000));
+  assert(album_mode_step(&m,400000,false,false,false)==ALBUM_VISIBLE);
+  assert(album_mode_step(&m,760000,false,false,false)==ALBUM_VISIBLE);
+  assert(album_mode_step(&m,760000,true,false,false)==ALBUM_VISIBLE && m.wake_at==760000u);
+  assert(album_mode_step(&m,1059999,true,false,false)==ALBUM_VISIBLE);
+  assert(album_mode_step(&m,1060000,true,false,false)==ALBUM_IDLE_OFF && m.active);
+  assert(album_mode_timeout(&m) && !m.active);
   p.brightness=0;assert(!album_mode_configure(&m,&p));
   return 0;
 }
