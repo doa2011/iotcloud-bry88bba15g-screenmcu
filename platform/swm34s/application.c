@@ -743,7 +743,15 @@ static void power_tick_board(void) {
   if(album){
     bool scheduled_off=extended?(runtime.display.reason==2 && !runtime.display.target):runtime.model.dnd;
     media.album_view_state=album_mode_step(&media.album,board_ms,!runtime.model.charging,scheduled_off,false);
-    power.asleep=media.album_view_state!=ALBUM_VISIBLE;
+    if(media.album_view_state==ALBUM_IDLE_OFF && media_album_mode_timeout(&media)){
+      /* Battery idle expiry is a session exit, not just a backlight state.
+       * The inactive status is carried by the next MCU heartbeat to ESP32/HA. */
+      album=false;
+      display_page=&runtime.model.page;
+      power.asleep=runtime.display.sleeping;
+    }else{
+      power.asleep=media.album_view_state!=ALBUM_VISIBLE;
+    }
   }
   unsigned event =
       power_tick(&power, !GPIO_GetBit(GPIOD, 11), !GPIO_GetBit(GPIOD, 13),
