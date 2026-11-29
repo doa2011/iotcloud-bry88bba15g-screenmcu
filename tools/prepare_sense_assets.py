@@ -6,6 +6,7 @@ The output is a developer staging format, not a NOR-flash image.
 import argparse
 import hashlib
 import json
+import struct
 from pathlib import Path
 import zlib
 
@@ -26,6 +27,23 @@ def verify_blob(data, entry):
     if len(data) != entry["bytes"] or digest != entry["git_blob"]:
         raise ValueError("source mismatch: " + entry["path"])
 
+def build_pack(entries):
+    """Stable ID, dimensions, offset, length and CRC32 per sprite."""
+    entries = sorted(entries, key=lambda e: e[0])
+    if not 1 <= len(entries) <= 120:
+        raise ValueError("invalid sprite count")
+    directory, payload = bytearray(), bytearray()
+    offset = 16 + 20 * len(entries)
+    previous = 0
+    for ident, w, h, pixels in entries:
+        if not previous < ident <= 120 or not (1 <= w <= 480 and 1 <= h <= 480) or len(pixels) != w*h*3:
+            raise ValueError("invalid sprite")
+        directory += struct.pack("<HHHHIII", ident, w, h, 0, offset, len(pixels), zlib.crc32(pixels))
+        payload += pixels
+        offset += len(pixels)
+        previous = ident
+    return struct.pack("<8sIHH", b"IOTSNS01", offset, len(entries), 0) + directory + payload
+
 def main():
     from PIL import Image
     import io
@@ -40,18 +58,20 @@ def main():
     lock = json.loads(LOCK.read_text())
     root = args.checkout / lock["source_root"]
     args.output.mkdir(parents=True, exist_ok=True)
-    records = []
-    for entry in lock["assets"]:
+    records, entries = [], []
+    for ident, entry in enumerate(lock["assets"], 1):
         data = (root / entry["path"]).read_bytes()
         verify_blob(data, entry)
         with Image.open(io.BytesIO(data)) as im:
             (w,h), pixels = convert(im, args.max_side)
         name = entry["path"].replace("/", "__") + ".rgb565a8"
         (args.output / name).write_bytes(pixels)
-        records.append(dict(source=entry["path"], file=name, width=w, height=h,
+        entries.append((ident,w,h,pixels))
+        records.append(dict(id=ident, source=entry["path"], file=name, width=w, height=h,
                             bytes=len(pixels), crc32=f"{zlib.crc32(pixels):08x}"))
     manifest = dict(schema=1, encoding="RGB565LE+A8", source_commit=lock["commit"],
                     total_bytes=sum(r["bytes"] for r in records), assets=records)
+    (args.output / "sense.pack").write_bytes(build_pack(entries))
     (args.output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     print(f'{len(records)} assets, {manifest["total_bytes"]} decoded bytes')
 

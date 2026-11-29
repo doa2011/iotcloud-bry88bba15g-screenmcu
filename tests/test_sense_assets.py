@@ -18,6 +18,15 @@ class Assets(unittest.TestCase):
         size,pixels=m.convert(Image.new("RGBA",(320,160)),160)
         self.assertEqual(size,(160,80))
         self.assertEqual(len(pixels),160*80*3)
+    def test_pack(self):
+        import struct, zlib
+        data = b"\x00\xf8\xff"
+        pack = m.build_pack([(17,1,1,data)])
+        self.assertEqual(struct.unpack_from("<8sIHH", pack), (b"IOTSNS01",39,1,0))
+        self.assertEqual(struct.unpack_from("<HHHHIII",pack,16),(17,1,1,0,36,3,zlib.crc32(data)))
+        self.assertEqual(pack[36:],data)
+        with self.assertRaises(ValueError):
+            m.build_pack([(17,1,1,b"" )])
     def test_source_pin(self):
         data=b"abc"
         entry={"bytes":3,"git_blob":hashlib.sha1(b"blob 3\0abc").hexdigest(),"path":"test"}

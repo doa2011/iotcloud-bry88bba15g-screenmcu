@@ -1,0 +1,54 @@
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+/* Immutable caller-owned SDRAM/host memory, no implicit flash access.
+ * Unmount before releasing or modifying the memory. */
+typedef struct {const uint8_t *data;uint16_t width,height;} sense_sprite;
+bool sense_assets_mount(const void *,size_t);
+void sense_assets_unmount(void);
+bool sense_assets_get(unsigned id,sense_sprite *);
+unsigned sense_assets_generation(void);
+enum {
+ SENSE_ASSET_CLOUD_1=15,
+ SENSE_ASSET_GLASS_1=39,
+ SENSE_ASSET_LIGHTNING_1=49,
+ SENSE_ASSET_SNOW_1=70,
+ SENSE_ASSET_ICICLE_1=31,
+ SENSE_ASSET_RAIN=53,
+ SENSE_ASSET_WIPER=54,
+ SENSE_ASSET_STREAKS=64,
+ SENSE_ASSET_FROST_LEFT=29,
+ SENSE_ASSET_FROST_RIGHT=30,
+ SENSE_ASSET_ICON_1=77,
+ SENSE_ASSET_ICON_3=96,
+ SENSE_ASSET_ICON_7=119,
+ SENSE_ASSET_ICON_12=79,
+ SENSE_ASSET_ICON_15=82,
+ SENSE_ASSET_ICON_22=90,
+ SENSE_ASSET_ICON_11=78,
+ SENSE_ASSET_ICON_5=113,
+ SENSE_ASSET_ICON_32=99,
+ SENSE_ASSET_CLOUD_2=16,
+ SENSE_ASSET_CLOUD_3=17,
+ SENSE_ASSET_CLOUD_4=18,
+ SENSE_ASSET_CLOUD_5=19,
+ SENSE_ASSET_CLOUD_6=20,
+ SENSE_ASSET_CLOUD_7=21,
+ SENSE_ASSET_CLOUD_8=22,
+ SENSE_ASSET_CLOUD_9=23,
+ SENSE_ASSET_GLASS_2=40,
+ SENSE_ASSET_GLASS_3=41,
+ SENSE_ASSET_GLASS_4=42,
+ SENSE_ASSET_GLASS_5=43,
+ SENSE_ASSET_GLASS_6=44,
+ SENSE_ASSET_GLASS_7=45,
+ SENSE_ASSET_LIGHTNING_2=50,
+ SENSE_ASSET_LIGHTNING_3=51,
+ SENSE_ASSET_SNOW_2=71,
+ SENSE_ASSET_SNOW_3=72,
+ SENSE_ASSET_SNOW_4=73,
+ SENSE_ASSET_SNOW_5=74,
+ SENSE_ASSET_ICICLE_2=32,
+ SENSE_ASSET_ICICLE_3=33
+};

@@ -8,6 +8,7 @@
 #include "media.h"
 #include "stream.h"
 #include "sense_animation.h"
+#include "sense_assets.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -167,6 +168,31 @@ static void weather_flake(lv_draw_ctx_t *ctx,const lv_area_t *a,int x,int y,unsi
   weather_line(ctx,a,x-5,y,x+5,y,color);weather_line(ctx,a,x,y-5,x,y+5,color);
   weather_line(ctx,a,x-4,y-4,x+4,y+4,color);weather_line(ctx,a,x+4,y-4,x-4,y+4,color);
 }
+/* Direct decoded image draw avoids LVGL image cache entries retaining a
+ * transient descriptor. Pack payload stays immutable until unmounted. */
+static bool sense_sprite_draw(lv_draw_ctx_t *ctx,unsigned id,int x,int y,
+                              unsigned opacity,unsigned zoom,int angle) {
+  sense_sprite a;
+  if(!sense_assets_get(id,&a))return false;
+  lv_draw_img_dsc_t d;lv_draw_img_dsc_init(&d);
+  d.opa=(lv_opa_t)opacity;d.zoom=(uint16_t)zoom;d.angle=(int16_t)angle;
+  d.pivot=(lv_point_t){0,0};d.antialias=0;
+  lv_area_t r={x,y,x+a.width-1,y+a.height-1};
+  lv_draw_img_decoded(ctx,&d,&r,a.data,LV_IMG_CF_TRUE_COLOR_ALPHA);
+  return true;
+}
+static bool sense_weather_icon(lv_draw_ctx_t *ctx,const lv_area_t *a,unsigned kind) {
+  static const uint8_t ids[]={0,SENSE_ASSET_ICON_1,SENSE_ASSET_ICON_3,SENSE_ASSET_ICON_7,
+    SENSE_ASSET_ICON_12,SENSE_ASSET_ICON_22,SENSE_ASSET_ICON_11,SENSE_ASSET_ICON_5,SENSE_ASSET_ICON_32};
+  sense_sprite sprite;
+  if(kind>=sizeof(ids)||!sense_assets_get(ids[kind],&sprite))return false;
+  unsigned max=sprite.width>sprite.height?sprite.width:sprite.height;
+  unsigned zoom=(unsigned)lv_area_get_width(a)*256/max;
+  if(zoom>256)zoom=256;
+  int x=a->x1+(lv_area_get_width(a)-(int)(sprite.width*zoom/256))/2;
+  int y=a->y1+(lv_area_get_height(a)-(int)(sprite.height*zoom/256))/2;
+  return sense_sprite_draw(ctx,ids[kind],x,y,255,zoom,0);
+}
 static void draw_weather(lv_event_t *e) {
   unsigned flags=(uintptr_t)lv_event_get_user_data(e),kind=flags&15;
   unsigned cloud=flags&16?MUTED:INK;
@@ -174,6 +200,7 @@ static void draw_weather(lv_event_t *e) {
   unsigned wet=flags&16?MUTED:colors[1];
   lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
   lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
+  if(!(flags&16)&&sense_weather_icon(ctx,&a,kind))return;
   if(kind==1){weather_sun(ctx,&a,50,49,38,sun);return;}
   if(kind==2){weather_sun(ctx,&a,34,34,30,sun);weather_cloud(ctx,&a,cloud);return;}
   if(kind==3){weather_cloud(ctx,&a,cloud);return;}
@@ -877,6 +904,7 @@ static uint64_t structure_hash(const screen_model *m) {
   HASH(screen_font_resources.state);HASH(screen_font_resources.crc);
   HASH(m->appearance);HASH(wallpaper.kind);HASH(wallpaper.ready);HASH(wallpaper.crc);
   HASH(m->page);HASH(m->scene);HASH(m->ota);
+  unsigned asset_generation=sense_assets_generation();HASH(asset_generation);
 #undef HASH
   return hash;
 }
@@ -1059,6 +1087,17 @@ static void sense_weather_draw(lv_event_t *e) {
     if(!sense_sample(&sense_weather_ui.timeline,i,sense_weather_ui.frame,&p)||!p.opacity)continue;
     int x=a.x1+p.x*w/500,y=a.y1+p.y*h/280;
     unsigned alpha=p.opacity;
+    unsigned asset=0,zoom=256;
+    switch(order[k]){
+    case SENSE_CLOUD:case SENSE_RAIN_CLOUD:asset=SENSE_ASSET_CLOUD_1+p.sprite-1;break;
+    case SENSE_RAIN:asset=SENSE_ASSET_RAIN;break;
+    case SENSE_GLASS:asset=SENSE_ASSET_GLASS_1+p.sprite-1;break;
+    case SENSE_LIGHTNING:asset=SENSE_ASSET_LIGHTNING_1+p.sprite-1;break;
+    case SENSE_SNOW:asset=SENSE_ASSET_SNOW_1+p.sprite-1;zoom=p.scale;break;
+    case SENSE_ICICLE:asset=SENSE_ASSET_ICICLE_1+p.sprite-1;zoom=p.scale;break;
+    default:break;
+    }
+    if(asset&&zoom&&sense_sprite_draw(ctx,asset,x,y,alpha,zoom,0))continue;
     switch(order[k]){
     case SENSE_CLOUD:case SENSE_RAIN_CLOUD:
       sense_cloud_draw(ctx,x,y,p.sprite,alpha*3/5,order[k]==SENSE_RAIN_CLOUD);break;

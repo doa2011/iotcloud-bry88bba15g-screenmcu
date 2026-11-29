@@ -29,3 +29,6 @@ The host renderer passed, but target linking failed because SDRAM usage reached 
 
 ## Round 3 — weather layer
 One transparent LVGL overlay clipped to the default clock/weather area, with a 50 ms timer and 44 fixed tracks (enough for storm plus frost). Finite effects, sensor rows and rail excluded. Stop on sleep/page change, OTA, album, notification, stale weather. No decoded PNG cache or NOR allocation. This is procedural fallback artwork, not a pixel-identical HTC resource renderer; rain-wiper streak masking and precise source sprite blending remain pending. Tests capture rain, wiper and finished frames and compare local sensor pixels. Hardware frame rate is not yet measured.
+
+## Round 4 — immutable sprite pack
+The local converter now emits IOTSNS01, a sorted stable ID directory plus interleaved RGB565LE/A8 pixels. The C mount validates dimensions, bounds, exact lengths and per-image CRC; no copy or allocation. The caller owns resident immutable memory. LVGL draws static weather icons and particle sprites directly when mounted; fallback remains. Original PNGs are not distributed. CI uses synthetic sprites and malformed-pack tests. Physical NOR allocation, asynchronous reading, bounded resident cache, wiper rotation/streak masking and ESP upload are deliberately not implemented yet. This is not a board-installable resource package.

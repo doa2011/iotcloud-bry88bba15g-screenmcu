@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include "lvgl.h"
 #include "fast_image.h"
+#include "sense_assets.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -538,6 +539,23 @@ static void htc_homepage(void) {
  model.asleep=false;model.page=1;screen_ui(&model,125000,false);draw();
  assert(lv_anim_count_running()==0);
 }
+static void sense_asset_icon_render(void) {
+ /* Synthetic opaque red 8x8 fixture; copyrighted graphics are not in CI. */
+ static uint8_t pack[36+8*8*3];
+ memcpy(pack,"IOTSNS01",8);scene_put32(pack+8,sizeof(pack));pack[12]=1;
+ pack[16]=SENSE_ASSET_ICON_12;pack[18]=8;pack[20]=8;
+ scene_put32(pack+24,36);scene_put32(pack+28,8*8*3);
+ for(unsigned i=36;i<sizeof(pack);i+=3){pack[i]=0;pack[i+1]=248;pack[i+2]=255;}
+ scene_put32(pack+32,scene_crc32(pack+36,8*8*3));
+ screen_init(&model);scene(SC_WEATHER,4,1);
+ model.weather.valid=true;model.weather.fields=1;model.weather.temperature=26;model.weather.icon=4;
+ strcpy(model.weather.text,"Moderate rain");
+ assert(sense_assets_mount(pack,sizeof(pack)));
+ assert(screen_ui(&model,130000,false));draw();artifact("sense-weather-sprite");
+ unsigned red=0;for(unsigned i=0;i<SCREEN_WIDTH*SCREEN_HEIGHT;i++)red+=frame[i]==lv_color_hex(0xff0000).full;
+ assert(red>=64);
+ sense_assets_unmount();assert(screen_ui(&model,130000,false));draw();
+}
 static void sense_weather_render(void) {
  screen_init(&model);model.page=0;model.clock_valid=true;
  model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
@@ -600,7 +618,7 @@ int main(void) {
  display.draw_buf=&buffer;display.flush_cb=flush;display.draw_ctx_init=screen_draw_ctx_init;lv_disp_drv_register(&display);
  fullscreen_photo();native_album_page();camera_alignment();tvoc_countdown();screen_init(&model);status_icons();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
  compact_layout();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
- htc_homepage();sense_weather_render();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
+ htc_homepage();sense_weather_render();sense_asset_icon_render();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
  scene(SC_VALUE,2,2);screen_sample_set(&model,MET_CO2,628,true,120000);
  assert(screen_ui(&model,120000,false));draw();inside(card());
  lv_obj_t *value=find(card(),"628"),*title=find(card(),"CO2"),*unit=find(card(),"ppm");
