@@ -26,3 +26,6 @@ Three retained RGB565 raster tiles, independently updated on each changed digit 
 
 ## Round 2a — target memory budget
 The host renderer passed, but target linking failed because SDRAM usage reached 7,502,552 bytes, violating the existing 896 KiB headroom assertion by 31,448 bytes. Pack digit coverage to two bits (lossless for the current 1/2-bpp fonts) and use separately sized seconds storage. Static tile data drops from 118,272 to 61,760 bytes (56,512 bytes saved), excluding small metadata. Keep the linker headroom assertion and all rendering tests intact; actual target usage requires CI confirmation.
+
+## Round 3 — weather layer
+One transparent LVGL overlay clipped to the default clock/weather area, with a 50 ms timer and 44 fixed tracks (enough for storm plus frost). Finite effects, sensor rows and rail excluded. Stop on sleep/page change, OTA, album, notification, stale weather. No decoded PNG cache or NOR allocation. This is procedural fallback artwork, not a pixel-identical HTC resource renderer; rain-wiper streak masking and precise source sprite blending remain pending. Tests capture rain, wiper and finished frames and compare local sensor pixels. Hardware frame rate is not yet measured.

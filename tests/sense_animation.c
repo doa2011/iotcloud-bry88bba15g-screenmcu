@@ -18,7 +18,7 @@ int main(void){
  assert(sense_sample(&t,w,t.start+8800,&p)&&p.angle==-170);
  assert(!sense_sample(&t,w,t.start+9600,&p));
  sense_start(&t,16,true,0,42,true);
- assert(t.count<=SENSE_MAX_TRACKS&&count(&t,SENSE_LIGHTNING)==2&&count(&t,SENSE_FROST)==1);
+ assert(t.count<=SENSE_MAX_TRACKS&&count(&t,SENSE_LIGHTNING)==2&&count(&t,SENSE_FROST)==1&&count(&t,SENSE_RAIN)==30);
  unsigned l=0;while(t.tracks[l].kind!=SENSE_LIGHTNING)l++;
  unsigned begin=t.tracks[l].begin;
  assert(sense_sample(&t,l,begin+210,&p)&&p.opacity==255);

@@ -538,6 +538,28 @@ static void htc_homepage(void) {
  model.asleep=false;model.page=1;screen_ui(&model,125000,false);draw();
  assert(lv_anim_count_running()==0);
 }
+static void sense_weather_render(void) {
+ screen_init(&model);model.page=0;model.clock_valid=true;
+ model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
+ model.weather.valid=true;model.weather.fields=1;model.weather.temperature=26;
+ model.weather.icon=4;strcpy(model.weather.text,"Moderate rain");
+ screen_sample_set(&model,MET_CO2,680,true,130000);
+ screen_sample_set(&model,MET_TEMP,23.5f,true,130000);
+ screen_sample_set(&model,MET_PM25,8,true,130000);
+ assert(screen_ui(&model,130000,false));draw();
+ memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-rain");
+ assert(memcmp(image,frame,sizeof(frame)));
+ const unsigned sensor_start=(UI_GRID_TOP+3*UI_ROW_PITCH)*SCREEN_WIDTH;
+ assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+ lv_tick_inc(5000);lv_timer_handler();draw();artifact("sense-weather-wiper");
+ lv_tick_inc(60000);lv_timer_handler();draw();artifact("sense-weather-finished");
+ memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(1000);lv_timer_handler();draw();
+ assert(!memcmp(image,frame,sizeof(frame)));
+ model.weather.expired=true;assert(screen_ui(&model,131000,false));draw();
+ model.page=1;assert(screen_ui(&model,132000,false));draw();
+}
 static void status_icons(void) {
  scene(SC_VALUE,4,6);model.network=true;model.battery_valid=true;model.battery_percent=78;
  assert(screen_ui(&model,120000,false));draw();artifact("status-battery");
@@ -578,7 +600,7 @@ int main(void) {
  display.draw_buf=&buffer;display.flush_cb=flush;display.draw_ctx_init=screen_draw_ctx_init;lv_disp_drv_register(&display);
  fullscreen_photo();native_album_page();camera_alignment();tvoc_countdown();screen_init(&model);status_icons();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
  compact_layout();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
- htc_homepage();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
+ htc_homepage();sense_weather_render();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
  scene(SC_VALUE,2,2);screen_sample_set(&model,MET_CO2,628,true,120000);
  assert(screen_ui(&model,120000,false));draw();inside(card());
  lv_obj_t *value=find(card(),"628"),*title=find(card(),"CO2"),*unit=find(card(),"ppm");

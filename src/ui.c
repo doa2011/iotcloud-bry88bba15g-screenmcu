@@ -1011,6 +1011,148 @@ static bool notification_ui(lv_obj_t *root,const screen_model *m,bool reset) {
   return changed;
 }
 /* Album is not a notification or a persistent layout mutation. */
+/* One transparent overlay and one timer; all particles are sampled from
+ * the bounded timeline. No frame buffer, decoded image bank or per-particle
+ * LVGL object. Procedural artwork is a fallback until licensed assets load. */
+static struct {
+  sense_timeline timeline;
+  lv_obj_t *layer;
+  lv_timer_t *timer;
+  uint32_t end,frame;
+  unsigned key;
+  bool played;
+} sense_weather_ui;
+static void sense_rect(lv_draw_ctx_t *ctx,int x,int y,int w,int h,
+                       unsigned color,unsigned opacity,int radius) {
+  if(w<=0||h<=0||!opacity)return;
+  lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);
+  d.bg_color=lv_color_hex(color);d.bg_opa=(lv_opa_t)opacity;d.radius=radius;
+  lv_area_t a={x,y,x+w-1,y+h-1};lv_draw_rect(ctx,&d,&a);
+}
+static void sense_line(lv_draw_ctx_t *ctx,int x,int y,int xx,int yy,
+                       unsigned color,unsigned opacity,int width) {
+  if(!opacity)return;
+  lv_draw_line_dsc_t d;lv_draw_line_dsc_init(&d);
+  d.color=lv_color_hex(color);d.opa=(lv_opa_t)opacity;
+  d.width=width;d.round_start=d.round_end=1;
+  lv_point_t a={x,y},b={xx,yy};lv_draw_line(ctx,&d,&a,&b);
+}
+static void sense_cloud_draw(lv_draw_ctx_t *ctx,int x,int y,unsigned sprite,unsigned alpha,bool dark) {
+  unsigned c=dark?0x536270:0xb9cbd8;
+  unsigned w=68+sprite*4;
+  sense_rect(ctx,x,y+18,(int)w,27,c,alpha,16);
+  sense_rect(ctx,x+10,y+7,37,38,c,alpha,18);
+  sense_rect(ctx,x+30,y,44,45,c,alpha,22);
+  sense_rect(ctx,x+54,y+13,35,29,c,alpha,16);
+}
+static void sense_weather_draw(lv_event_t *e) {
+  lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
+  lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
+  int w=lv_area_get_width(&a),h=lv_area_get_height(&a);
+  /* Preserve depth order regardless of allocation order: background clouds
+   * and frost, then precipitation, glass, lightning and finally wiper. */
+  static const uint8_t order[]={SENSE_CLOUD,SENSE_RAIN_CLOUD,SENSE_FROST,SENSE_ICICLE,
+     SENSE_RAIN,SENSE_SNOW,SENSE_GLASS,SENSE_LIGHTNING,SENSE_WIPER};
+  for(unsigned k=0;k<sizeof(order);k++)for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
+    if(sense_weather_ui.timeline.tracks[i].kind!=order[k])continue;
+    sense_pose p;
+    if(!sense_sample(&sense_weather_ui.timeline,i,sense_weather_ui.frame,&p)||!p.opacity)continue;
+    int x=a.x1+p.x*w/500,y=a.y1+p.y*h/280;
+    unsigned alpha=p.opacity;
+    switch(order[k]){
+    case SENSE_CLOUD:case SENSE_RAIN_CLOUD:
+      sense_cloud_draw(ctx,x,y,p.sprite,alpha*3/5,order[k]==SENSE_RAIN_CLOUD);break;
+    case SENSE_RAIN:
+      sense_line(ctx,x,y,x-5,y+20,0xa8d5ed,alpha,2);break;
+    case SENSE_GLASS:
+      sense_rect(ctx,x-4,y,9,17,0x89bcd8,alpha*2/3,5);
+      sense_line(ctx,x-2,y+2,x-2,y+9,0xffffff,alpha*3/4,2);
+      sense_line(ctx,x+1,y-12,x+1,y,0xc8e8ff,alpha/3,1);break;
+    case SENSE_WIPER:{
+      int pivot_x=a.x1+w/2,pivot_y=a.y1;
+      int dx=lv_trigo_sin(p.angle)*(h-5)/32767;
+      int dy=lv_trigo_sin(p.angle+90)*(h-5)/32767;
+      sense_line(ctx,pivot_x,pivot_y,pivot_x+dx,pivot_y+dy,0x10161e,255,8);
+      sense_line(ctx,pivot_x+dx/3,pivot_y+dy/3,pivot_x+dx,pivot_y+dy,0x627281,220,3);
+      break;}
+    case SENSE_LIGHTNING:
+      /* Local flash only, never the status rail or sensor cards. */
+      sense_rect(ctx,a.x1,a.y1,w,h,0xe6f1ff,alpha/8,0);
+      sense_line(ctx,x,y,x-13,y+31,0xeaf4ff,alpha,3);
+      sense_line(ctx,x-13,y+31,x+8,y+25,0xeaf4ff,alpha,3);
+      sense_line(ctx,x+8,y+25,x-5,y+59,0xeaf4ff,alpha,3);break;
+    case SENSE_SNOW:{
+      int r=2+p.scale/96;
+      sense_line(ctx,x-r,y,x+r,y,0xe8f5ff,alpha,1);
+      sense_line(ctx,x,y-r,x,y+r,0xe8f5ff,alpha,1);
+      sense_line(ctx,x-r,y-r,x+r,y+r,0xe8f5ff,alpha,1);
+      sense_line(ctx,x+r,y-r,x-r,y+r,0xe8f5ff,alpha,1);break;}
+    case SENSE_ICICLE:
+      sense_line(ctx,x,y,x-3,y+38*p.scale/256,0xb9e4ff,alpha,4);break;
+    case SENSE_FROST:
+      sense_rect(ctx,a.x1,a.y1,w,h,0xd9f3ff,alpha,0);break;
+    }
+  }
+}
+static bool sense_weather_stop(void) {
+  bool changed=sense_weather_ui.layer!=NULL;
+  if(sense_weather_ui.timer)lv_timer_del(sense_weather_ui.timer);
+  if(sense_weather_ui.layer)lv_obj_del(sense_weather_ui.layer);
+  memset(&sense_weather_ui,0,sizeof(sense_weather_ui));return changed;
+}
+static void sense_weather_tick(lv_timer_t *timer) {
+  uint32_t now=lv_tick_get();
+  if(now-sense_weather_ui.timeline.start>=sense_weather_ui.end){
+    lv_obj_add_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);
+    lv_timer_pause(timer);return;
+  }
+  sense_weather_ui.frame=now;lv_obj_invalidate(sense_weather_ui.layer);
+}
+static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
+  if(m->page!=0||m->asleep||m->ota||media.album.active||media_current(&media)||
+      !m->weather.valid||m->weather.expired)return sense_weather_stop();
+  /* Restrict the overlay to the intended default home clock/weather rows.
+   * Never cover custom layouts or the three local sensor rows. */
+  bool clock=false,weather=false;
+  for(unsigned i=0;i<m->scene.count;i++){
+    const scene_item *it=&m->scene.item[i];
+    if(it->page!=0)continue;
+    if(it->type==SC_CLOCK&&it->x==0&&it->y==0&&it->w==4&&it->h==2)clock=true;
+    if(it->type==SC_WEATHER&&it->x==0&&it->y==2&&it->w==4&&it->h==1)weather=true;
+  }
+  if(!clock||!weather)return sense_weather_stop();
+  unsigned kind=m->weather.icon;
+  if(kind<1||kind>8)kind=weather_kind(m->weather.text);
+  unsigned code=kind==3?7:kind==4?12:kind==5?22:0;
+  char lower[49];unsigned n=0;
+  for(;n+1<sizeof(lower)&&m->weather.text[n];n++){
+    char c=m->weather.text[n];lower[n]=c>='A'&&c<='Z'?c+'a'-'A':c;
+  }
+  lower[n]=0;
+  if(strstr(lower,"thunder")||strstr(lower,"雷"))code=15;
+  bool frost=(m->weather.fields&1)&&m->weather.temperature<=-2;
+  unsigned key=code|(frost?256u:0);
+  if(sense_weather_ui.played&&sense_weather_ui.key==key)return false;
+  bool changed=sense_weather_stop();
+  sense_weather_ui.key=key;sense_weather_ui.played=true;
+  uint32_t start=lv_tick_get();
+  sense_start(&sense_weather_ui.timeline,(uint8_t)code,frost,start,(uint16_t)start,true);
+  if(!sense_weather_ui.timeline.count)return changed;
+  for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
+    const sense_track *p=&sense_weather_ui.timeline.tracks[i];
+    uint32_t end=p->begin+p->duration*p->repeats;
+    if(p->kind==SENSE_LIGHTNING)end+=17000;
+    if(end>sense_weather_ui.end)sense_weather_ui.end=end;
+  }
+  sense_weather_ui.frame=start;
+  sense_weather_ui.layer=box(root,UI_MARGIN,UI_GRID_TOP,UI_GRID_WIDTH,3*UI_ROW_PITCH-UI_GRID_GAP,0,0);
+  lv_obj_set_style_bg_opa(sense_weather_ui.layer,LV_OPA_TRANSP,0);
+  lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(sense_weather_ui.layer,sense_weather_draw,LV_EVENT_DRAW_MAIN,NULL);
+  sense_weather_ui.timer=lv_timer_create(sense_weather_tick,50,NULL);
+  if(!sense_weather_ui.timer){sense_weather_stop();return changed;}
+  return true;
+}
 static bool native_album_visible(const screen_model *m) {
   return (media.album.active || m->page==5) && media.album_id && media.decoded_id==media.album_id &&
          !media_current(&media) && !media.suspended && !m->ota;
@@ -1028,12 +1170,12 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   /* A dimmed screen is still visible. Keep native album frames and removal
    * of a previously rendered album layer current without waking the screen,
    * changing its brightness, or resuming other sleeping UI updates. */
-  if(m->asleep||m->ota||media.album.active||m->page!=0)clock_home_finish();
+  if(m->asleep||m->ota||media.album.active||m->page!=0){clock_home_finish();sense_weather_stop();}
   if(m->asleep&&!m->ota && !(backlight_lit && (media.album.active || m->page==5) &&
        (native_album_visible(m)||album_layer)))return false;
   uint64_t hash=structure_hash(m);
   bool rebuild=!have||hash!=previous||!lv_obj_get_child_cnt(root),changed=rebuild;
-  if(rebuild){previous=hash;have=true;clock_home_reset();lv_obj_clean(root);memset(visible,0,sizeof(visible));album_layer=album_image=NULL;}
+  if(rebuild){previous=hash;have=true;clock_home_reset();sense_weather_stop();lv_obj_clean(root);memset(visible,0,sizeof(visible));album_layer=album_image=NULL;}
   appearance=&m->appearance;custom=NULL;
   BG=appearance_color(appearance,AP_CANVAS);CARD=appearance_color(appearance,AP_BACKGROUND);
   INK=appearance_color(appearance,AP_VALUE);MUTED=appearance_color(appearance,AP_UNIT);GRID=appearance_color(appearance,AP_LINE);
@@ -1129,6 +1271,7 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   } else if (album_layer) {
     lv_obj_del(album_layer);album_layer=album_image=NULL;changed=true;
   }
+  changed=sense_weather_update(root,m)||changed;
   changed=notification_ui(root,m,rebuild)||changed;
   return changed;
 }

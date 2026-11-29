@@ -6,7 +6,7 @@
  * use the reference widget's 500x280 canvas, not the physical screen. */
 enum sense_kind { SENSE_CLOUD, SENSE_RAIN, SENSE_GLASS, SENSE_RAIN_CLOUD,
  SENSE_WIPER, SENSE_LIGHTNING, SENSE_SNOW, SENSE_ICICLE, SENSE_FROST };
-#define SENSE_MAX_TRACKS 40u
+#define SENSE_MAX_TRACKS 44u
 typedef struct {
  uint32_t begin, duration;
  uint16_t seed;
