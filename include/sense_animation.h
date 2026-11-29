@@ -5,7 +5,8 @@
 /* Independent timeline model: no heap, LVGL, flash or device IO. Coordinates
  * use the reference widget's 500x280 canvas, not the physical screen. */
 enum sense_kind { SENSE_CLOUD, SENSE_RAIN, SENSE_GLASS, SENSE_RAIN_CLOUD,
- SENSE_WIPER, SENSE_LIGHTNING, SENSE_SNOW, SENSE_ICICLE, SENSE_FROST };
+ SENSE_WIPER, SENSE_LIGHTNING, SENSE_SNOW, SENSE_ICICLE, SENSE_FROST,
+ SENSE_SUN_GLOW, SENSE_STAR, SENSE_MIST, SENSE_WIND };
 #define SENSE_MAX_TRACKS 44u
 typedef struct {
  uint32_t begin, duration;

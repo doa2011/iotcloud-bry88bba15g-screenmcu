@@ -24,7 +24,12 @@ int main(void){
  assert(sense_sample(&t,l,begin+210,&p)&&p.opacity==255);
  assert(!sense_sample(&t,l,begin+560,&p));
  sense_start(&t,22,false,0,42,false);assert(count(&t,SENSE_SNOW)==30);
- sense_start(&t,11,false,0,42,false);assert(t.count==0);
+ sense_start(&t,11,false,0,42,false);assert(count(&t,SENSE_MIST)==5);
+ sense_start(&t,1,false,0,42,true);assert(count(&t,SENSE_SUN_GLOW)==1);
+ assert(sense_sample(&t,0,1500,&p)&&p.angle>0&&p.opacity>65);
+ sense_start(&t,33,false,0,42,true);assert(count(&t,SENSE_STAR)==7);
+ sense_start(&t,2,false,0,42,true);assert(count(&t,SENSE_SUN_GLOW)==1&&count(&t,SENSE_CLOUD)==3);
+ sense_start(&t,32,false,0,42,true);assert(count(&t,SENSE_WIND)==6);
  sense_flip_pose a=sense_flip(0),b=sense_flip(500);
  assert(a.height==1000&&!a.back&&b.height==1000&&b.back);
  unsigned min=1001;for(unsigned i=0;i<=500;i++){sense_flip_pose f=sense_flip(i);assert(f.height<=1000);if(f.height<min)min=f.height;}

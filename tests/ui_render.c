@@ -515,7 +515,13 @@ static void htc_homepage(void) {
  assert(screen_ui(&model,120000,false));draw();artifact("sense-clock-static");
  assert(find(lv_scr_act(),"CO2")&&find(lv_scr_act(),"温度")&&find(lv_scr_act(),"PM2.5"));
  assert(!find(lv_scr_act(),"湿度"));assert(lv_anim_count_running()==0);
- rain_icon(160);
+ rain_icon(UI_SENSE_ICON_SIZE);
+ lv_obj_t *c0=lv_obj_get_parent(find(lv_scr_act(),"CO2"));
+ lv_obj_t *c1=lv_obj_get_parent(find(lv_scr_act(),"温度"));
+ lv_obj_t *c2=lv_obj_get_parent(find(lv_scr_act(),"PM2.5"));
+ lv_area_t a0,a1,a2;lv_obj_get_coords(c0,&a0);lv_obj_get_coords(c1,&a1);lv_obj_get_coords(c2,&a2);
+ assert(a0.y1==a1.y1&&a1.y1==a2.y1&&a0.y1==UI_SENSE_SENSOR_TOP);
+ assert(a0.x2<a1.x1&&a1.x2<a2.x1);
  memcpy(image,frame,sizeof(frame));
  model.second=27;assert(screen_ui(&model,121000,false));draw();
  assert(lv_anim_count_running()==1);
@@ -571,10 +577,20 @@ static void sense_weather_render(void) {
  const unsigned sensor_start=UI_SENSE_SENSOR_TOP*SCREEN_WIDTH;
  assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
  lv_tick_inc(5000);lv_timer_handler();draw();artifact("sense-weather-wiper");
- lv_tick_inc(60000);lv_timer_handler();draw();artifact("sense-weather-finished");
+ lv_tick_inc(60000);lv_timer_handler();draw();artifact("sense-weather-replay-start");
  memcpy(image,frame,sizeof(frame));
- lv_tick_inc(1000);lv_timer_handler();draw();
- assert(!memcmp(image,frame,sizeof(frame)));
+ lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-replay-rain");
+ assert(memcmp(image,frame,sizeof(frame)));
+ assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+ model.weather.icon=1;strcpy(model.weather.text,"晴");
+ assert(screen_ui(&model,130500,false));draw();memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(1500);lv_timer_handler();draw();artifact("sense-weather-sun");
+ assert(memcmp(image,frame,sizeof(frame)));
+ model.hour=21;assert(screen_ui(&model,130600,false));draw();
+ htc_advance(500);memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(1200);lv_timer_handler();draw();artifact("sense-weather-night");
+ assert(memcmp(image,frame,sizeof(frame)));
+ assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
  model.weather.expired=true;assert(screen_ui(&model,131000,false));draw();
  model.page=1;assert(screen_ui(&model,132000,false));draw();
 }

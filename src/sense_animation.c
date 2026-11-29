@@ -22,6 +22,10 @@ static void add(sense_timeline *t,unsigned kind,unsigned count,unsigned seed) {
    case SENSE_SNOW:p->begin=2500+100*i;p->duration=3500+rnd(s,1000);p->repeats=8;break;
    case SENSE_ICICLE:p->begin=1500+rnd(s,1000);p->duration=11500;p->repeats=1;p->sprite=(uint8_t)i;break;
    case SENSE_FROST:p->begin=3000;p->duration=14700;p->repeats=1;break;
+   case SENSE_SUN_GLOW:p->duration=6000;p->repeats=3;break;
+   case SENSE_STAR:p->begin=100*i;p->duration=2600+rnd(s,2200);p->repeats=5;p->sprite=(uint8_t)i;break;
+   case SENSE_MIST:p->duration=8000+rnd(s,4000);p->repeats=3;p->sprite=(uint8_t)i;break;
+   case SENSE_WIND:p->begin=180*i;p->duration=2200+rnd(s,1500);p->repeats=7;p->sprite=(uint8_t)i;break;
   }
  }
 }
@@ -30,6 +34,12 @@ void sense_start(sense_timeline *t,uint8_t code,bool frost,uint32_t now,uint16_t
  /* Prioritize frost tracks so a storm plus frost still fits the fixed pool. */
  if(frost){add(t,SENSE_FROST,1,seed);add(t,SENSE_ICICLE,3,seed);}
  switch(code){
+ case 1:add(t,SENSE_SUN_GLOW,1,seed);break;
+ case 2:add(t,SENSE_SUN_GLOW,1,seed);add(t,SENSE_CLOUD,3,seed);break;
+ case 33:add(t,SENSE_STAR,7,seed);break;
+ case 35:add(t,SENSE_STAR,5,seed);add(t,SENSE_CLOUD,3,seed);break;
+ case 5:case 11:add(t,SENSE_MIST,5,seed);break;
+ case 32:add(t,SENSE_WIND,6,seed);break;
  case 3:case 6:case 7:case 8:case 38:add(t,SENSE_CLOUD,5,seed);break;
  case 15:case 16:case 17:add(t,SENSE_LIGHTNING,2,seed); /* fall through */
  case 12:case 13:case 14:case 18:
@@ -37,7 +47,7 @@ void sense_start(sense_timeline *t,uint8_t code,bool frost,uint32_t now,uint16_t
   add(t,SENSE_GLASS,4,seed);add(t,SENSE_RAIN,30,seed);break;
  case 19:case 20:case 21:case 22:case 23:case 24:case 25:
   add(t,SENSE_RAIN_CLOUD,2,seed);add(t,SENSE_SNOW,30,seed);break;
- default:break; /* Fog/wind were not implemented in the reference. */
+ default:break; /* Unknown weather remains static. */
  }
 }
 static unsigned fade(unsigned n,unsigned duration){return n>=duration?255u:n*255u/duration;}
@@ -95,6 +105,17 @@ bool sense_sample(const sense_timeline *t,unsigned i,uint32_t now,sense_pose *o)
   o->scale=(uint16_t)(256*fade(at,2700)/255);
   if(at>dur-500)o->opacity=(uint8_t)(255-fade(at-(dur-500),500));
   break;
+ case SENSE_SUN_GLOW:
+  o->angle=(int16_t)(at*45u/dur);o->opacity=(uint8_t)(65+((q<500?q:1000-q)*110)/500);break;
+ case SENSE_STAR:
+  o->sprite=p->sprite;o->x=(int16_t)(80+rnd(s,340));o->y=(int16_t)(15+rnd(s+1,125));
+  o->opacity=(uint8_t)((q<500?q:1000-q)*230/500);break;
+ case SENSE_MIST:
+  o->x=(int16_t)(-120+(int)(500*q/1000));o->y=(int16_t)(75+p->sprite*22);
+  o->opacity=(uint8_t)((q<500?q:1000-q)*90/500);break;
+ case SENSE_WIND:
+  o->x=(int16_t)(-90+(int)(590*q/1000));o->y=(int16_t)(50+p->sprite*25);
+  o->opacity=(uint8_t)((q<500?q:1000-q)*180/500);break;
  case SENSE_FROST:
   o->opacity=(uint8_t)(102*fade(at,1500)/255);
   if(at>=14000)o->opacity=(uint8_t)(102*(255-fade(at-14000,700))/255);
