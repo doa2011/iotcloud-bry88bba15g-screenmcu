@@ -59,7 +59,8 @@ bool sense_sample(const sense_timeline *t,unsigned i,uint32_t now,sense_pose *o)
  case SENSE_CLOUD:
   o->sprite=(uint8_t)(1+rnd(s,9));o->x=(int16_t)(-50+(int)(350*q/1000));o->y=(int16_t)rnd(s+1,100);
   if(at<300)o->opacity=(uint8_t)fade(at,300);
-  if(at>dur-1000)o->opacity=(uint8_t)(255-fade(at-(dur-1000),300));break;
+  if(at>dur-1000)o->opacity=(uint8_t)(255-fade(at-(dur-1000),300));
+  break;
  case SENSE_RAIN:
   o->x=(int16_t)(120+rnd(s,260));o->y=(int16_t)(50+250*q/1000);o->opacity=179;break;
  case SENSE_GLASS:
@@ -68,11 +69,12 @@ bool sense_sample(const sense_timeline *t,unsigned i,uint32_t now,sense_pose *o)
   o->opacity=(uint8_t)fade(at,300);break;
  case SENSE_RAIN_CLOUD:
   o->sprite=p->sprite?6:8;o->y=p->sprite?-20:-40;
-  if(at<3500)o->x=(int16_t)(p->sprite?250-(int)(70*at/3500):60*at/3500);
+  if(at<3500)o->x=(int16_t)(p->sprite?250-(int)(70*at/3500):(int)(60*at/3500));
   else if(at<32000)o->x=p->sprite?180:60;
-  else o->x=(int16_t)(p->sprite?180-(int)(70*(at-32000)/3500):60+60*(at-32000)/3500);
+  else o->x=(int16_t)(p->sprite?180-(int)(70*(at-32000)/3500):60+(int)(60*(at-32000)/3500));
   o->opacity=(uint8_t)(242*fade(at,300)/255);
-  if(at>=33000)o->opacity=(uint8_t)(242*(255-fade(at-33000,500))/255);break;
+  if(at>=33000)o->opacity=(uint8_t)(242*(255-fade(at-33000,500))/255);
+  break;
  case SENSE_WIPER:
   o->angle=(int16_t)(at<800?170-(int)(340*at/800):-170+(int)(340*(at-800)/800));break;
  case SENSE_LIGHTNING:{
@@ -86,14 +88,17 @@ bool sense_sample(const sense_timeline *t,unsigned i,uint32_t now,sense_pose *o)
   /* Small bounded wind sway; deterministic in elapsed time. */
   o->x+=(int16_t)((int)(q<500?q:1000-q)*(int)(rnd(s+4,31))/500-15);
   o->y=(int16_t)(50+250*q/1000);
-  if(q>=700)o->opacity=(uint8_t)(255-fade(at-dur*7/10,500));break;
+  if(q>=700)o->opacity=(uint8_t)(255-fade(at-dur*7/10,500));
+  break;
  case SENSE_ICICLE:
   o->sprite=(uint8_t)(3-p->sprite);o->x=(int16_t)(102+139*p->sprite);o->y=30;
   o->scale=(uint16_t)(256*fade(at,2700)/255);
-  if(at>dur-500)o->opacity=(uint8_t)(255-fade(at-(dur-500),500));break;
+  if(at>dur-500)o->opacity=(uint8_t)(255-fade(at-(dur-500),500));
+  break;
  case SENSE_FROST:
   o->opacity=(uint8_t)(102*fade(at,1500)/255);
-  if(at>=14000)o->opacity=(uint8_t)(102*(255-fade(at-14000,700))/255);break;
+  if(at>=14000)o->opacity=(uint8_t)(102*(255-fade(at-14000,700))/255);
+  break;
  }
  return true;
 }
