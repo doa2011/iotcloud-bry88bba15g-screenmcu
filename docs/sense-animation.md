@@ -20,3 +20,6 @@ git -C htchome checkout 9f8c265cf2ee01626ab0a2139488a81b8052d26f
 python tools/prepare_sense_assets.py htchome out/sense --confirm-local-use
 ```
 No produced files are a flashable resource bank.
+
+## Round 2 — retained clock renderer
+Three retained RGB565 raster tiles, independently updated on each changed digit pair, with fixed SDRAM digit masks and projected half-page sampling. A hinge and dynamic shading separate the faces. 500 ms reference timing; integer approximation of perspective, not WPF 3D. Sleep, OTA, page changes and album entry finish in-flight flips. Host regression captures real LVGL framebuffers at intermediate phases for review. Original PNG skin and weather rendering remain pending.

@@ -7,6 +7,7 @@
 #include "ui_language.h"
 #include "media.h"
 #include "stream.h"
+#include "sense_animation.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -283,33 +284,98 @@ static const lv_font_t *fit_font(const char *s,unsigned target,bool numeric,int 
     target-=4;
   }
 }
+/* Three retained RGB565 tiles. Rasterize digit masks only when the pair
+ * changes; resample just the hinged half on each frame. All buffers are
+ * fixed SDRAM BSS, with no per-frame allocation or NOR access. */
+#define FLIP_W 112
+#define FLIP_H 88
 typedef struct {
-  lv_obj_t *surface,*face,*value;
-  int x,y,w,h;
+  lv_obj_t *surface,*image;
+  const lv_font_t *font;
+  lv_img_dsc_t descriptor;
+  int w,h;
   char current[3],next[3];
-  bool swapped;
+  bool active;
+  uint8_t old_mask[FLIP_W*FLIP_H],new_mask[FLIP_W*FLIP_H];
+  lv_color_t pixels[FLIP_W*FLIP_H];
 } clock_flip_panel;
 typedef struct {
   lv_obj_t *card,*date;
   clock_flip_panel panel[3];
 } clock_home_state;
 static clock_home_state clock_home;
+static void clock_mask(clock_flip_panel *p,const char *v,uint8_t *mask) {
+  memset(mask,0,(size_t)p->w*p->h);
+  lv_font_glyph_dsc_t glyph[2]={0};
+  int width=0;
+  for(unsigned k=0;k<2;k++){
+    if(lv_font_get_glyph_dsc(p->font,&glyph[k],(uint8_t)v[k],0))
+      width+=glyph[k].adv_w;
+  }
+  int x=(p->w-width+2)/2;
+  for(unsigned k=0;k<2;k++){
+    const lv_font_glyph_dsc_t *g=&glyph[k];
+    const uint8_t *bits=lv_font_get_glyph_bitmap(p->font,(uint8_t)v[k]);
+    unsigned bpp=g->bpp;
+    if(bits&&(bpp==1||bpp==2||bpp==4||bpp==8)){
+      int left=x+g->ofs_x;
+      int top=(p->h-p->font->line_height)/2+p->font->line_height-p->font->base_line-g->box_h-g->ofs_y;
+      for(unsigned y=0;y<g->box_h;y++)for(unsigned xx=0;xx<g->box_w;xx++){
+        int dx=left+(int)xx,dy=top+(int)y;
+        if(dx<0||dx>=p->w||dy<0||dy>=p->h)continue;
+        unsigned bit=(y*g->box_w+xx)*bpp;
+        unsigned level=(bits[bit/8]>>(8-bpp-bit%8))&((1u<<bpp)-1);
+        mask[dy*p->w+dx]=(uint8_t)(level*255/((1u<<bpp)-1));
+      }
+    }
+    x+=g->adv_w-2;
+  }
+}
+static void clock_paint(clock_flip_panel *p,uint32_t elapsed) {
+  sense_flip_pose pose=sense_flip(elapsed);
+  int half=p->h/2,fold=half*pose.height/1000;
+  for(int y=0;y<p->h;y++){
+    bool upper=y<half;
+    const uint8_t *mask=upper?p->new_mask:p->old_mask;
+    int src_y=y;
+    bool flap=false;
+    if(elapsed>=500)mask=p->new_mask;
+    else if(fold>0&&!pose.back&&y>=half-fold&&y<half){
+      mask=p->old_mask;src_y=(y-(half-fold))*half/fold;flap=true;
+    }else if(fold>0&&pose.back&&y>=half&&y<half+fold){
+      mask=p->new_mask;src_y=half+(y-half)*half/fold;flap=true;
+    }
+    /* Two independent card halves and a shaded moving face, not a whole-card
+     * squash. The moving face samples every source row in perspective height. */
+    unsigned shade=src_y<half?54u-(unsigned)src_y*13u/(unsigned)half:
+                    34u+(unsigned)(src_y-half)*12u/(unsigned)half;
+    unsigned fg=238;
+    if(flap){shade=shade*(255-pose.shade)/255;fg=fg*(255-pose.shade/2)/255;}
+    for(int x=0;x<p->w;x++){
+      unsigned a=mask[src_y*p->w+x];
+      unsigned v=(shade*(255-a)+fg*a+127)/255;
+      if(y==half-1||y==half)v=17;
+      if(x==0||x==p->w-1||y==0||y==p->h-1)v=76;
+      p->pixels[y*p->w+x].full=(uint16_t)(((v>>3)<<11)|((v>>2)<<5)|(v>>3));
+    }
+  }
+  lv_img_cache_invalidate_src(&p->descriptor);
+  lv_obj_invalidate(p->image);
+}
 static void clock_flip_exec(void *var,int32_t phase) {
   clock_flip_panel *p=(clock_flip_panel *)var;
-  if(!p||!p->face||!p->value)return;
-  int height=phase<=50?(p->h*(50-phase)+25)/50:(p->h*(phase-50)+25)/50;
-  if(height<1)height=1;
-  if(phase>=50&&!p->swapped) {
-    lv_label_set_text(p->value,p->next);
-    p->swapped=true;
+  if(!p||!p->image)return;
+  clock_paint(p,(uint32_t)phase);
+  if(phase>=500){
+    strcpy(p->current,p->next);
+    memcpy(p->old_mask,p->new_mask,(size_t)p->w*p->h);
+    p->active=false;
   }
-  lv_obj_set_pos(p->face,p->x,p->y+(p->h-height)/2);
-  lv_obj_set_size(p->face,p->w,height);
-  lv_obj_set_y(p->value,(height-p->h)/2);
-  if(phase>=100) {
-    strcpy(p->current,p->next);p->swapped=false;
-    lv_obj_set_pos(p->face,p->x,p->y);lv_obj_set_size(p->face,p->w,p->h);
-    lv_obj_set_y(p->value,0);
+}
+static void clock_home_finish(void) {
+  for(unsigned i=0;i<3;i++){
+    clock_flip_panel *p=&clock_home.panel[i];
+    if(p->active){lv_anim_del(p,clock_flip_exec);clock_flip_exec(p,500);}
   }
 }
 static void clock_home_reset(void) {
@@ -318,27 +384,26 @@ static void clock_home_reset(void) {
 }
 static void clock_panel_create(clock_flip_panel *p,lv_obj_t *parent,int x,int y,
                                int w,int h,const char *value,const lv_font_t *font) {
-  memset(p,0,sizeof(*p));p->x=x;p->y=y;p->w=w;p->h=h;
+  p->w=w;p->h=h;p->font=font;
   p->surface=box(parent,x,y,w,h,CARD,8);
-  lv_obj_set_style_border_width(p->surface,1,0);
-  lv_obj_set_style_border_color(p->surface,lv_color_hex(GRID),0);
-  lv_obj_set_style_border_opa(p->surface,LV_OPA_COVER,0);
-  box(p->surface,0,h/2-1,w,2,GRID,0);
-  p->face=box(p->surface,0,0,w,h,CARD,8);
-  p->value=label(p->face,0,0,w,h,value,font,INK);
-  lv_obj_set_style_text_align(p->value,LV_TEXT_ALIGN_CENTER,0);
-  lv_obj_set_style_text_letter_space(p->value,-2,0);
-  strncpy(p->current,value,sizeof(p->current)-1);
+  p->descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=(unsigned)w,.h=(unsigned)h},
+    .data_size=(unsigned)w*h*2u,.data=(const uint8_t *)p->pixels};
+  p->image=lv_img_create(p->surface);lv_img_set_src(p->image,&p->descriptor);
+  lv_obj_set_pos(p->image,0,0);lv_img_set_antialias(p->image,false);
+  strcpy(p->current,value);strcpy(p->next,value);
+  clock_mask(p,value,p->new_mask);
+  memcpy(p->old_mask,p->new_mask,(size_t)w*h);
+  clock_paint(p,500);
 }
-static void clock_panel_set(clock_flip_panel *p,const char *value) {
-  if(!p->face||!p->value||!strcmp(p->current,value))return;
-  lv_anim_del(p,clock_flip_exec);
-  lv_obj_set_pos(p->face,p->x,p->y);lv_obj_set_size(p->face,p->w,p->h);
-  lv_obj_set_y(p->value,0);lv_label_set_text(p->value,p->current);
-  strncpy(p->next,value,sizeof(p->next)-1);p->next[sizeof(p->next)-1]=0;p->swapped=false;
+static void clock_panel_set(clock_flip_panel *p,const char *value,bool animate) {
+  if(!p->image||!strcmp(p->next,value))return;
+  if(p->active){lv_anim_del(p,clock_flip_exec);clock_flip_exec(p,500);}
+  strcpy(p->next,value);clock_mask(p,value,p->new_mask);
+  if(!animate){clock_flip_exec(p,500);return;}
+  p->active=true;
   lv_anim_t a;lv_anim_init(&a);lv_anim_set_var(&a,p);
-  lv_anim_set_values(&a,0,100);lv_anim_set_time(&a,280);
-  lv_anim_set_path_cb(&a,lv_anim_path_ease_in_out);
+  lv_anim_set_values(&a,0,500);lv_anim_set_time(&a,500);
+  lv_anim_set_path_cb(&a,lv_anim_path_linear);
   lv_anim_set_exec_cb(&a,clock_flip_exec);lv_anim_start(&a);
 }
 static void clock_date_text(const screen_model *m,char *b,size_t n) {
@@ -374,9 +439,10 @@ static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h) {
     clock_home.date=label(c,0,154,w,40,"",&zh32,wc(3));
     lv_obj_set_style_text_align(clock_home.date,LV_TEXT_ALIGN_CENTER,0);
   }
-  clock_panel_set(&clock_home.panel[0],hh);
-  clock_panel_set(&clock_home.panel[1],mm);
-  clock_panel_set(&clock_home.panel[2],ss);
+  bool animate=!m->asleep&&!m->ota&&!media.album.active;
+  clock_panel_set(&clock_home.panel[0],hh,animate);
+  clock_panel_set(&clock_home.panel[1],mm,animate);
+  clock_panel_set(&clock_home.panel[2],ss,animate);
   clock_date_text(m,date,sizeof(date));
   if(strcmp(lv_label_get_text(clock_home.date),screen_translate(english,date)))
     lv_label_set_text(clock_home.date,screen_translate(english,date));
@@ -944,6 +1010,7 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   /* A dimmed screen is still visible. Keep native album frames and removal
    * of a previously rendered album layer current without waking the screen,
    * changing its brightness, or resuming other sleeping UI updates. */
+  if(m->asleep||m->ota||media.album.active||m->page!=0)clock_home_finish();
   if(m->asleep&&!m->ota && !(backlight_lit && (media.album.active || m->page==5) &&
        (native_album_visible(m)||album_layer)))return false;
   uint64_t hash=structure_hash(m);

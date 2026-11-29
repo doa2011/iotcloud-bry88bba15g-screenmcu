@@ -22,7 +22,15 @@ jobs:
           node-version: '22'
       - run: cmake -S . -B build -DLVGL_DIR="$PWD/.deps/lvgl" -DCJSON_DIR="$PWD/.deps/cjson" -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j4
+      - run: mkdir -p build/ui-evidence
       - run: ctest --test-dir build --output-on-failure
+        env:
+          SCREEN_UI_EVIDENCE: ${{ github.workspace }}/build/ui-evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-ui-evidence
+          path: build/ui-evidence/sense-*.ppm
+          if-no-files-found: error
       - run: node --test tests/ui_preview_model.mjs
       - run: python3 -m pip install Pillow==11.3.0
       - run: python3 tests/test_sense_assets.py

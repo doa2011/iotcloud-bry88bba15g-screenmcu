@@ -500,6 +500,9 @@ static void compact_widgets(void) {
  if(dir){char path[1024];uint8_t bytes[SCENE_BYTES];assert(scene_encode(&model.scene,bytes));snprintf(path,sizeof(path),"%s/compact-widgets.bin",dir);FILE *f=fopen(path,"wb");assert(f);assert(fwrite(bytes,1,sizeof(bytes),f)==sizeof(bytes));fclose(f);}
 }
 
+static void htc_advance(unsigned ms) {
+ lv_tick_inc(ms);lv_anim_refr_now();draw();
+}
 static void htc_homepage(void) {
  screen_init(&model);model.page=0;model.clock_valid=true;
  model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
@@ -508,20 +511,32 @@ static void htc_homepage(void) {
  screen_sample_set(&model,MET_CO2,680,true,120000);
  screen_sample_set(&model,MET_TEMP,23.5f,true,120000);
  screen_sample_set(&model,MET_PM25,8,true,120000);
- assert(screen_ui(&model,120000,false));draw();
- assert(find(lv_scr_act(),"10")&&find(lv_scr_act(),"38")&&find(lv_scr_act(),"26"));
+ assert(screen_ui(&model,120000,false));draw();artifact("sense-clock-static");
  assert(find(lv_scr_act(),"CO2")&&find(lv_scr_act(),"温度")&&find(lv_scr_act(),"PM2.5"));
- assert(!find(lv_scr_act(),"湿度"));
- assert(lv_anim_count_running()==0);
+ assert(!find(lv_scr_act(),"湿度"));assert(lv_anim_count_running()==0);
  rain_icon(64);
+ memcpy(image,frame,sizeof(frame));
  model.second=27;assert(screen_ui(&model,121000,false));draw();
- assert(lv_anim_count_running()==1); /* Only the seconds group flips. */
+ assert(lv_anim_count_running()==1);
+ htc_advance(150);artifact("sense-clock-fold-150ms");
+ assert(memcmp(image,frame,sizeof(frame)));
+ htc_advance(170);artifact("sense-clock-fold-320ms");
+ htc_advance(180);assert(lv_anim_count_running()==0);
+ artifact("sense-clock-fold-complete");
  model.minute=39;model.second=0;
  assert(screen_ui(&model,122000,false));draw();
- assert(lv_anim_count_running()==2); /* Minute and second groups flip. */
+ assert(lv_anim_count_running()==2);
+ htc_advance(500);assert(lv_anim_count_running()==0);
+ model.hour=10;model.minute=59;model.second=59;
+ assert(screen_ui(&model,123000,false));htc_advance(500);
  model.hour=11;model.minute=0;model.second=0;
- assert(screen_ui(&model,123000,false));draw();
- assert(lv_anim_count_running()==3); /* All three groups change at hour rollover. */
+ assert(screen_ui(&model,124000,false));draw();
+ assert(lv_anim_count_running()==3);
+ htc_advance(250);artifact("sense-clock-hour-rollover");
+ model.asleep=true;screen_ui(&model,124250,false);
+ assert(lv_anim_count_running()==0);
+ model.asleep=false;model.page=1;screen_ui(&model,125000,false);draw();
+ assert(lv_anim_count_running()==0);
 }
 static void status_icons(void) {
  scene(SC_VALUE,4,6);model.network=true;model.battery_valid=true;model.battery_percent=78;
