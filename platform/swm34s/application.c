@@ -6,6 +6,7 @@
 #include "rtc.h"
 #include "lvgl.h"
 #include "resources.h"
+#include "sense_assets.h"
 #include "font_bank.h"
 #include "responsive_font.h"
 #include "wallpaper.h"
@@ -951,6 +952,10 @@ void screen_start(void) {
       .erase=board_resource_erase,.now=resource_now,.service=resource_service,
       .activity=wallpaper_activity,.pixels=wallpaper_cache};
   wallpaper_init(&wallpaper);
+  /* Candidate bank: last MiB is outside current managed font/wallpaper/OTA
+   * intervals. Read-only probe; no write permission or ownership inferred.
+   * Only a valid Sense pack is accepted; otherwise built-in artwork remains. */
+  sense_assets_bind(board_nor_read,NULL,0xf00000u,0x100000u);
   stage(STAGE_LVGL);
   lv_init();
   board_lvgl_tick_start();
@@ -1038,6 +1043,13 @@ void screen_start(void) {
       font_bank_poll(&font_bank);
       if(!font_bank.active&&!wallpaper.active){resources_start(&screen_font_resources);resources_poll(&screen_font_resources);}
       wallpaper_poll(&wallpaper);
+      if(!media_busy&&!media.active&&!font_bank.active&&!wallpaper.active&&
+         !wallpaper.loading&&!wallpaper.reading&&
+         screen_font_resources.state!=RESOURCE_LOADING&&
+         runtime.model.page==0&&!runtime.model.asleep&&board_backlight_percent()&&
+         !media.album.active&&!media_current(&media)){
+        if(sense_assets_poll())lv_obj_invalidate(lv_scr_act());
+      }
       stage(STAGE_RTC_TICK);
       rtc_tick(now);
       factory_tick(&factory, now);

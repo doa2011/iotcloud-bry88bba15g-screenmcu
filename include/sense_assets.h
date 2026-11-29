@@ -9,6 +9,16 @@ bool sense_assets_mount(const void *,size_t);
 void sense_assets_unmount(void);
 bool sense_assets_get(unsigned id,sense_sprite *);
 unsigned sense_assets_generation(void);
+/* Read-only, explicitly bounded storage. No NOR erase/program callback.
+ * Each poll reads at most 256 bytes; get() never performs storage I/O.
+ * Ready pointers remain valid until select(), bind(), mount() or unmount().
+ * A bounded arena retains selected sprites; misses fall back to vectors. */
+typedef bool (*sense_read_fn)(void *,uint32_t,void *,size_t);
+#define SENSE_READ_SLICE 256u
+#define SENSE_CACHE_BYTES 12288u
+bool sense_assets_bind(sense_read_fn,void *,uint32_t base,uint32_t capacity);
+void sense_assets_select(unsigned key);
+bool sense_assets_poll(void);
 enum {
  SENSE_ASSET_CLOUD_1=15,
  SENSE_ASSET_GLASS_1=39,

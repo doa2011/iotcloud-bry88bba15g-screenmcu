@@ -3,6 +3,13 @@
 #include <assert.h>
 #include <string.h>
 static unsigned char pack[42],bad[42];
+static unsigned calls;
+static bool reader(void *ctx,uint32_t at,void *dst,size_t n){
+ const uint8_t *p=ctx;
+ assert(at>=0xf00000u&&at-0xf00000u<=sizeof(pack));
+ assert(n<=SENSE_READ_SLICE&&n<=sizeof(pack)-(at-0xf00000u));
+ memcpy(dst,p+at-0xf00000u,n);calls++;return true;
+}
 int main(void){
  memcpy(pack,"IOTSNS01",8);scene_put32(pack+8,sizeof(pack));pack[12]=1;
  pack[16]=SENSE_ASSET_RAIN;pack[18]=2;pack[20]=1;
@@ -16,4 +23,21 @@ int main(void){
  assert(!sense_assets_mount(pack,sizeof(pack)-1));assert(sense_assets_generation()==g);
  assert(sense_assets_get(SENSE_ASSET_RAIN,&s));
  sense_assets_unmount();assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));
+ assert(!sense_assets_bind(reader,pack,UINT32_MAX-1,42));
+ assert(sense_assets_bind(reader,pack,0xf00000,sizeof(pack)));
+ assert(!sense_assets_get(SENSE_ASSET_RAIN,&s)&&calls==0);
+ assert(!sense_assets_poll()&&calls==1);
+ assert(sense_assets_poll()&&calls==2);
+ assert(!sense_assets_get(SENSE_ASSET_RAIN,&s)&&calls==2);
+ assert(sense_assets_poll()&&calls==3);
+ assert(sense_assets_get(SENSE_ASSET_RAIN,&s)&&s.data!=pack+36&&s.width==2);
+ assert(!memcmp(s.data,pack+36,6)&&calls==3);
+ sense_assets_select(42);assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));
+ assert(sense_assets_poll()&&sense_assets_get(SENSE_ASSET_RAIN,&s));
+ assert(sense_assets_bind(reader,bad,0xf00000,sizeof(bad)));
+ assert(!sense_assets_poll());assert(sense_assets_poll());
+ assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));assert(!sense_assets_poll());
+ unsigned before=calls;assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));
+ assert(!sense_assets_poll()&&calls==before);
+ sense_assets_unmount();
 }

@@ -51,6 +51,7 @@ def main():
     ap.add_argument("checkout", type=Path)
     ap.add_argument("output", type=Path)
     ap.add_argument("--max-side", type=int, default=160)
+    ap.add_argument("--device-small", action="store_true", help="Experimental small sprite profile for the 12 KiB resident cache")
     ap.add_argument("--confirm-local-use", action="store_true", required=True)
     args = ap.parse_args()
     if not 16 <= args.max_side <= 480:
@@ -63,7 +64,11 @@ def main():
         data = (root / entry["path"]).read_bytes()
         verify_blob(data, entry)
         with Image.open(io.BytesIO(data)) as im:
-            (w,h), pixels = convert(im, args.max_side)
+            side = args.max_side
+            if args.device_small:
+                # Preserve recognizable icon silhouettes; smaller precipitation sprites.
+                side = min(side, 48 if entry['path'].startswith('Weather/weather_') else 24)
+            (w,h), pixels = convert(im, side)
         name = entry["path"].replace("/", "__") + ".rgb565a8"
         (args.output / name).write_bytes(pixels)
         entries.append((ident,w,h,pixels))
@@ -71,7 +76,10 @@ def main():
                             bytes=len(pixels), crc32=f"{zlib.crc32(pixels):08x}"))
     manifest = dict(schema=1, encoding="RGB565LE+A8", source_commit=lock["commit"],
                     total_bytes=sum(r["bytes"] for r in records), assets=records)
-    (args.output / "sense.pack").write_bytes(build_pack(entries))
+    pack = build_pack(entries)
+    if args.device_small and len(pack) > 0x100000:
+        raise ValueError("device-small pack exceeds candidate read-only bank")
+    (args.output / "sense.pack").write_bytes(pack)
     (args.output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     print(f'{len(records)} assets, {manifest["total_bytes"]} decoded bytes')
 
