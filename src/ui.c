@@ -289,6 +289,18 @@ static const lv_font_t *fit_font(const char *s,unsigned target,bool numeric,int 
  * fixed SDRAM BSS, with no per-frame allocation or NOR access. */
 #define FLIP_W 112
 #define FLIP_H 88
+#define FLIP_SEC_W 78
+#define FLIP_SEC_H 64
+#define FLIP_MASK_BYTES(n) (((n)+3u)/4u)
+/* Keep 2-bit coverage: the existing numeric fonts are 1/2 bpp. */
+#define FLIP_MAIN_PIXELS (FLIP_W*FLIP_H)
+#define FLIP_SEC_PIXELS (FLIP_SEC_W*FLIP_SEC_H)
+static uint8_t flip_main_masks[2][2][FLIP_MASK_BYTES(FLIP_MAIN_PIXELS)];
+static uint8_t flip_sec_masks[2][FLIP_MASK_BYTES(FLIP_SEC_PIXELS)];
+static lv_color_t flip_main_pixels[2][FLIP_MAIN_PIXELS];
+static lv_color_t flip_sec_pixels[FLIP_SEC_PIXELS];
+_Static_assert(sizeof(flip_main_masks)+sizeof(flip_sec_masks)+sizeof(flip_main_pixels)+sizeof(flip_sec_pixels)<=62000u,
+               "flip tiles exceed SDRAM budget");
 typedef struct {
   lv_obj_t *surface,*image;
   const lv_font_t *font;
@@ -296,8 +308,8 @@ typedef struct {
   int w,h;
   char current[3],next[3];
   bool active;
-  uint8_t old_mask[FLIP_W*FLIP_H],new_mask[FLIP_W*FLIP_H];
-  lv_color_t pixels[FLIP_W*FLIP_H];
+  uint8_t *old_mask,*new_mask;
+  lv_color_t *pixels;
 } clock_flip_panel;
 typedef struct {
   lv_obj_t *card,*date;
@@ -305,7 +317,7 @@ typedef struct {
 } clock_home_state;
 static clock_home_state clock_home;
 static void clock_mask(clock_flip_panel *p,const char *v,uint8_t *mask) {
-  memset(mask,0,(size_t)p->w*p->h);
+  memset(mask,0,FLIP_MASK_BYTES((size_t)p->w*p->h));
   lv_font_glyph_dsc_t glyph[2]={0};
   int width=0;
   for(unsigned k=0;k<2;k++){
@@ -325,7 +337,9 @@ static void clock_mask(clock_flip_panel *p,const char *v,uint8_t *mask) {
         if(dx<0||dx>=p->w||dy<0||dy>=p->h)continue;
         unsigned bit=(y*g->box_w+xx)*bpp;
         unsigned level=(bits[bit/8]>>(8-bpp-bit%8))&((1u<<bpp)-1);
-        mask[dy*p->w+dx]=(uint8_t)(level*255/((1u<<bpp)-1));
+        unsigned pos=(unsigned)(dy*p->w+dx),shift=(3u-pos%4u)*2u;
+        unsigned coverage=(level*3u+((1u<<bpp)-1)/2u)/((1u<<bpp)-1);
+        mask[pos/4u]=(uint8_t)((mask[pos/4u]&~(3u<<shift))|(coverage<<shift));
       }
     }
     x+=g->adv_w-2;
@@ -352,7 +366,8 @@ static void clock_paint(clock_flip_panel *p,uint32_t elapsed) {
     unsigned fg=238;
     if(flap){shade=shade*(255-pose.shade)/255;fg=fg*(255-pose.shade/2)/255;}
     for(int x=0;x<p->w;x++){
-      unsigned a=mask[src_y*p->w+x];
+      unsigned pos=(unsigned)(src_y*p->w+x);
+      unsigned a=((mask[pos/4u]>>((3u-pos%4u)*2u))&3u)*85u;
       unsigned v=(shade*(255-a)+fg*a+127)/255;
       if(y==half-1||y==half)v=17;
       if(x==0||x==p->w-1||y==0||y==p->h-1)v=76;
@@ -368,7 +383,7 @@ static void clock_flip_exec(void *var,int32_t phase) {
   clock_paint(p,(uint32_t)phase);
   if(phase>=500){
     strcpy(p->current,p->next);
-    memcpy(p->old_mask,p->new_mask,(size_t)p->w*p->h);
+    memcpy(p->old_mask,p->new_mask,FLIP_MASK_BYTES((size_t)p->w*p->h));
     p->active=false;
   }
 }
@@ -385,6 +400,9 @@ static void clock_home_reset(void) {
 static void clock_panel_create(clock_flip_panel *p,lv_obj_t *parent,int x,int y,
                                int w,int h,const char *value,const lv_font_t *font) {
   p->w=w;p->h=h;p->font=font;
+  unsigned slot=(unsigned)(p-clock_home.panel);
+  if(slot<2){p->old_mask=flip_main_masks[slot][0];p->new_mask=flip_main_masks[slot][1];p->pixels=flip_main_pixels[slot];}
+  else {p->old_mask=flip_sec_masks[0];p->new_mask=flip_sec_masks[1];p->pixels=flip_sec_pixels;}
   p->surface=box(parent,x,y,w,h,CARD,8);
   p->descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=(unsigned)w,.h=(unsigned)h},
     .data_size=(unsigned)w*h*2u,.data=(const uint8_t *)p->pixels};
@@ -392,7 +410,7 @@ static void clock_panel_create(clock_flip_panel *p,lv_obj_t *parent,int x,int y,
   lv_obj_set_pos(p->image,0,0);lv_img_set_antialias(p->image,false);
   strcpy(p->current,value);strcpy(p->next,value);
   clock_mask(p,value,p->new_mask);
-  memcpy(p->old_mask,p->new_mask,(size_t)w*h);
+  memcpy(p->old_mask,p->new_mask,FLIP_MASK_BYTES((size_t)w*h));
   clock_paint(p,500);
 }
 static void clock_panel_set(clock_flip_panel *p,const char *value,bool animate) {
@@ -435,7 +453,7 @@ static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h) {
     clock_panel_create(&clock_home.panel[1],c,left+132,top,112,88,mm,&clock72);
     sep=label(c,left+244,top,20,88,":",&clock72,INK);
     lv_obj_set_style_text_align(sep,LV_TEXT_ALIGN_CENTER,0);
-    clock_panel_create(&clock_home.panel[2],c,left+264,top+12,78,64,ss,screen_ui_font(44,true));
+    clock_panel_create(&clock_home.panel[2],c,left+264,top+12,FLIP_SEC_W,FLIP_SEC_H,ss,screen_ui_font(44,true));
     clock_home.date=label(c,0,154,w,40,"",&zh32,wc(3));
     lv_obj_set_style_text_align(clock_home.date,LV_TEXT_ALIGN_CENTER,0);
   }

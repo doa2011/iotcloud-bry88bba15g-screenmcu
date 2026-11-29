@@ -23,3 +23,6 @@ No produced files are a flashable resource bank.
 
 ## Round 2 — retained clock renderer
 Three retained RGB565 raster tiles, independently updated on each changed digit pair, with fixed SDRAM digit masks and projected half-page sampling. A hinge and dynamic shading separate the faces. 500 ms reference timing; integer approximation of perspective, not WPF 3D. Sleep, OTA, page changes and album entry finish in-flight flips. Host regression captures real LVGL framebuffers at intermediate phases for review. Original PNG skin and weather rendering remain pending.
+
+## Round 2a — target memory budget
+The host renderer passed, but target linking failed because SDRAM usage reached 7,502,552 bytes, violating the existing 896 KiB headroom assertion by 31,448 bytes. Pack digit coverage to two bits (lossless for the current 1/2-bpp fonts) and use separately sized seconds storage. Static tile data drops from 118,272 to 61,760 bytes (56,512 bytes saved), excluding small metadata. Keep the linker headroom assertion and all rendering tests intact; actual target usage requires CI confirmation.
