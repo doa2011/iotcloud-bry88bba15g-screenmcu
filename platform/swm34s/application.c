@@ -203,8 +203,14 @@ static void line(void *ctx, const char *p, size_t n) {
     return;
   }
   if (n == 17 && !memcmp(p, "+screen_recover:1", 17)) {
-    guard.held = true;
-    maintenance_query(&maintenance, board_ms);
+    /* Claim the recovery hold only after the maintenance UART owner accepts
+     * the request. A duplicate/stale request must not strand a normal session. */
+    if (maintenance_query(&maintenance, board_ms)) {
+      guard.held = true;
+    } else {
+      static const char busy[] = "screen_ota_error maintenance_busy\r\n";
+      board_send(NULL, busy, sizeof(busy) - 1);
+    }
     return;
   }
   if (normal_ready) {

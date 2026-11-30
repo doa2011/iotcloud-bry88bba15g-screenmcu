@@ -515,7 +515,9 @@ static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h,bool
     clock_home_reset();clock_home.card=c;
     /* Keep the hour/minute pair centered and dominant. The seconds tile is
      * exactly 30% scale and overlaps the minute tile's lower-right corner. */
-    const unsigned main_zoom=400,seconds_zoom=120;
+    /* The default home date now lives in the header. Enlarge the pair
+     * by 20% without increasing the retained raster allocation. */
+    const unsigned main_zoom=top_date?480:400,seconds_zoom=main_zoom*3/10;
     const int tile=FLIP_W*main_zoom/256,tile_h=FLIP_H*main_zoom/256;
     const int small=FLIP_W*seconds_zoom/256,small_h=FLIP_H*seconds_zoom/256;
     const int gap=12,left=(w-(2*tile+gap))/2,top=top_date?(h-tile_h)/2:42;
