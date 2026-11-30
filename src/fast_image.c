@@ -35,9 +35,12 @@ static bool image_alpha(lv_draw_ctx_t *ctx,const lv_draw_img_dsc_t *dsc,
       if(!alpha)continue;
       lv_color_t foreground;
       foreground.full=(uint16_t)(pixel[0]|((uint16_t)pixel[1]<<8));
-      lv_opa_t opa=alpha>=LV_OPA_MAX?dsc->opa:
+      /* LVGL treats object opacity > LV_OPA_MAX as a full-cover blend:
+       * the per-pixel alpha is then used directly, without a second scale. */
+      lv_opa_t opa=dsc->opa>LV_OPA_MAX?alpha:
+          alpha>=LV_OPA_MAX?dsc->opa:
           (lv_opa_t)(((uint32_t)dsc->opa*alpha)>>8);
-      if(opa>=LV_OPA_MAX)dst[x]=foreground;
+      if(opa>=LV_OPA_COVER)dst[x]=foreground;
       else if(opa)dst[x]=lv_color_mix(foreground,dst[x],opa);
     }
   }
