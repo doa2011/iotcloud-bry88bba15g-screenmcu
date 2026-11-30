@@ -8,6 +8,8 @@ typedef struct {const uint8_t *data;uint16_t width,height;} sense_sprite;
 bool sense_assets_mount(const void *,size_t);
 void sense_assets_unmount(void);
 bool sense_assets_get(unsigned id,sense_sprite *);
+/* Ready-only lookup: no scheduling or changes to diagnostics. */
+bool sense_assets_peek(unsigned id,sense_sprite *);
 unsigned sense_assets_generation(void);
 typedef struct {uint32_t bank,entries,bytes,hits,misses,errors,draws,tracks;} sense_asset_diag;
 void sense_assets_diagnostics(sense_asset_diag *);
@@ -15,11 +17,16 @@ void sense_assets_frame(unsigned tracks);
 void sense_assets_tracks(unsigned tracks);
 /* Read-only, explicitly bounded storage. No NOR erase/program callback.
  * Each poll reads at most 256 bytes; get() never performs storage I/O.
- * Ready pointers remain valid until select(), bind(), mount() or unmount().
+ * Ready pointers remain valid until select(), bind(), mount(), unmount(),
+ * or shared-cache ownership changes. All access is serialized by foreground.
  * A bounded arena retains selected sprites; misses fall back to vectors. */
 typedef bool (*sense_read_fn)(void *,uint32_t,void *,size_t);
 #define SENSE_READ_SLICE 256u
 #define SENSE_CACHE_BYTES 16384u
+/* Borrow media RGB storage, not compressed JPEG or display scan buffers.
+ * Return true only on an ownership transition; revoke before media writes. */
+bool sense_assets_cache_claim(void *arena,size_t bytes);
+bool sense_assets_cache_release(const void *arena);
 bool sense_assets_bind(sense_read_fn,void *,uint32_t base,uint32_t capacity);
 void sense_assets_select(unsigned key);
 bool sense_assets_poll(void);

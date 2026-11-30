@@ -1172,13 +1172,66 @@ static void sense_line(lv_draw_ctx_t *ctx,int x,int y,int xx,int yy,
   d.width=width;d.round_start=d.round_end=1;
   lv_point_t a={x,y},b={xx,yy};lv_draw_line(ctx,&d,&a,&b);
 }
-static void sense_cloud_draw(lv_draw_ctx_t *ctx,int x,int y,unsigned sprite,unsigned alpha,bool dark) {
-  unsigned c=dark?0x536270:0xb9cbd8;
-  unsigned w=68+sprite*4;
-  sense_rect(ctx,x,y+18,(int)w,27,c,alpha,16);
-  sense_rect(ctx,x+10,y+7,37,38,c,alpha,18);
-  sense_rect(ctx,x+30,y,44,45,c,alpha,22);
-  sense_rect(ctx,x+54,y+13,35,29,c,alpha,16);
+/* Small reusable alpha textures: 32x16 haze and 24x24 solar halo.
+ * No large SDRAM allocation or storage IO in the draw path. */
+#define SENSE_HAZE_W 32
+#define SENSE_HAZE_H 16
+#define SENSE_HALO_W 24
+static uint8_t sense_haze[SENSE_HAZE_W*SENSE_HAZE_H*3];
+static uint8_t sense_halo[SENSE_HALO_W*SENSE_HALO_W*3];
+static bool sense_soft_ready;
+static void sense_soft_init(void){
+  if(sense_soft_ready)return;
+  for(int y=0;y<SENSE_HAZE_H;y++)for(int x=0;x<SENSE_HAZE_W;x++){
+    int dx=2*x+1-SENSE_HAZE_W,dy=2*y+1-SENSE_HAZE_H;
+    int edge=256-dx*dx*256/(SENSE_HAZE_W*SENSE_HAZE_W)
+                -dy*dy*256/(SENSE_HAZE_H*SENSE_HAZE_H);
+    if(edge<0)edge=0;
+    /* Smooth elliptical falloff, with low-frequency wisps. */
+    unsigned a=(unsigned)(edge*edge/256);
+    a=a*(unsigned)(190+((x*13+y*7+(x*y)%17)%41))/256;
+    unsigned i=(unsigned)(y*SENSE_HAZE_W+x)*3;
+    sense_haze[i]=255;sense_haze[i+1]=255;sense_haze[i+2]=(uint8_t)a;
+  }
+  for(int y=0;y<SENSE_HALO_W;y++)for(int x=0;x<SENSE_HALO_W;x++){
+    int dx=2*x+1-SENSE_HALO_W,dy=2*y+1-SENSE_HALO_W;
+    int r2=dx*dx+dy*dy;
+    int a=180-r2*180/(SENSE_HALO_W*SENSE_HALO_W);
+    if(a<0)a=0;
+    if(r2<180)a=a*r2/180;
+    unsigned i=(unsigned)(y*SENSE_HALO_W+x)*3;
+    sense_halo[i]=255;sense_halo[i+1]=255;sense_halo[i+2]=(uint8_t)a;
+  }
+  sense_soft_ready=true;
+}
+static void sense_soft_draw(lv_draw_ctx_t *ctx,int x,int y,int w,int h,
+                            const uint8_t *data,unsigned zoom,unsigned color,unsigned alpha){
+  sense_soft_init();
+  lv_draw_img_dsc_t d;lv_draw_img_dsc_init(&d);
+  d.opa=(lv_opa_t)alpha;d.zoom=(uint16_t)zoom;d.pivot=(lv_point_t){0,0};
+  d.antialias=1;d.recolor=lv_color_hex(color);d.recolor_opa=LV_OPA_COVER;
+  lv_area_t r={x,y,x+w-1,y+h-1};
+  sense_decoded_draw(ctx,&d,&r,data);
+}
+/* A loaded alternative is preferable to mixing vector clouds with textures.
+ * Request the desired sprite asynchronously; reuse any already cached cloud. */
+static unsigned sense_cloud_asset(unsigned id,sense_sprite *sprite){
+  if(sense_assets_get(id,sprite))return id;
+  for(unsigned i=SENSE_ASSET_CLOUD_1;i<=SENSE_ASSET_CLOUD_9;i++)
+    if(sense_assets_peek(i,sprite))return i;
+  return 0;
+}
+static int sense_sun_y(const lv_area_t *a){
+  return a->y1+UI_SENSE_WEATHER_TOP+12+8+UI_SENSE_ICON_SIZE/2;
+}
+#define SENSE_HALO_ZOOM 3072u
+#define SENSE_HALO_SIZE 288
+#define SENSE_MIST_ZOOM 1536u
+#define SENSE_MIST_W 192
+#define SENSE_MIST_H 96
+static void sense_cloud_draw(lv_draw_ctx_t *ctx,int x,int y,unsigned alpha,bool dark){
+  sense_soft_draw(ctx,x,y,SENSE_HAZE_W,SENSE_HAZE_H,sense_haze,1280,
+                 dark?0x708290:0xcadce5,alpha*3/5);
 }
 /* Approximate the original two moving gradient stops with twelve strips.
  * Draw source texture through clipped strips; no extra alpha surface. */
@@ -1236,18 +1289,17 @@ static void sense_weather_track_bounds(const lv_area_t *a,unsigned kind,
   default:break;
   }
   switch(kind) {
-  case SENSE_CLOUD: bw=120;bh=64;break;
-  case SENSE_RAIN_CLOUD: bw=120;bh=64;break;
+  case SENSE_CLOUD: case SENSE_RAIN_CLOUD: bw=160;bh=80;break;
   case SENSE_RAIN: x-=8;y-=8;bw=40;bh=44;break;
   case SENSE_GLASS: x-=12;y-=16;bw=48;bh=48;break;
   case SENSE_SNOW: x-=28;y-=28;bw=56;bh=56;break;
   case SENSE_ICICLE: x-=12;y-=8;bw=40;bh=72;break;
   case SENSE_SUN_GLOW: {
-    int cx=a->x1+w/2,cy=a->y1+UI_SENSE_ICON_SIZE/2+20;
-    x=cx-132;y=cy-132;bw=264;bh=264;break;
+    int cx=a->x1+w/2,cy=sense_sun_y(a);
+    x=cx-SENSE_HALO_SIZE/2;y=cy-SENSE_HALO_SIZE/2;bw=bh=SENSE_HALO_SIZE;break;
   }
   case SENSE_STAR: x-=8;y-=8;bw=16;bh=16;break;
-  case SENSE_MIST: x-=4;y-=4;bw=w/3+16;bh=28;break;
+  case SENSE_MIST: bw=SENSE_MIST_W;bh=SENSE_MIST_H;break;
   case SENSE_WIND: x-=4;y-=8;bw=w/5+20;bh=24;break;
   case SENSE_FROST:case SENSE_LIGHTNING:case SENSE_WIPER:
     *r=*a;return;
@@ -1255,8 +1307,9 @@ static void sense_weather_track_bounds(const lv_area_t *a,unsigned kind,
   }
   r->x1=x-4;r->y1=y-4;r->x2=x+bw+3;r->y2=y+bh+3;
   sense_sprite sprite;
-  if(asset&&zoom&&sense_assets_get(asset,&sprite)){
-    if(kind==SENSE_CLOUD||kind==SENSE_RAIN_CLOUD)
+  bool cloud=kind==SENSE_CLOUD||kind==SENSE_RAIN_CLOUD;
+  if(asset&&zoom&&(cloud?sense_cloud_asset(asset,&sprite)!=0:sense_assets_get(asset,&sprite))){
+    if(cloud)
       zoom=sense_cloud_zoom(sprite.width,sprite.height,w,kind==SENSE_RAIN_CLOUD);
     lv_area_t actual;
     _lv_img_buf_get_transformed_area(&actual,sprite.width,sprite.height,0,zoom,&(lv_point_t){0,0});
@@ -1286,7 +1339,8 @@ static void sense_weather_invalidate(uint32_t previous,uint32_t current) {
     bool was=sense_sample(&sense_weather_ui.timeline,i,previous,&before)&&before.opacity;
     bool is=sense_sample(&sense_weather_ui.timeline,i,current,&after)&&after.opacity;
     if(!was&&!is)continue;
-    if(track->kind==SENSE_FROST||track->kind==SENSE_LIGHTNING||track->kind==SENSE_WIPER) {
+    /* Scaled soft fog uses a full refresh until LVGL strip equivalence is proven. */
+    if(track->kind==SENSE_MIST||track->kind==SENSE_FROST||track->kind==SENSE_LIGHTNING||track->kind==SENSE_WIPER) {
       screen_invalidate_area(&layer);return;
     }
     if(was&&is&&!sense_pose_changed(&before,&after))continue;
@@ -1310,8 +1364,8 @@ static void sense_weather_draw(lv_event_t *e) {
   lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
   int w=lv_area_get_width(&a),h=lv_area_get_height(&a);
   sense_assets_frame(sense_weather_ui.timeline.count);
-  /* Preserve depth order regardless of allocation order: background clouds
-   * and frost, then precipitation, glass, lightning and finally wiper. */
+  /* All weather is in front of the widgets. Preserve internal depth order:
+   * clouds and frost, then precipitation, glass, lightning and wiper. */
   static const uint8_t order[]={SENSE_CLOUD,SENSE_RAIN_CLOUD,SENSE_FROST,SENSE_ICICLE,
      SENSE_SUN_GLOW,SENSE_STAR,SENSE_MIST,SENSE_WIND,
      SENSE_RAIN,SENSE_SNOW,SENSE_GLASS,SENSE_LIGHTNING,SENSE_WIPER};
@@ -1336,12 +1390,16 @@ static void sense_weather_draw(lv_event_t *e) {
     }
     if(order[k]==SENSE_CLOUD||order[k]==SENSE_RAIN_CLOUD){
       sense_sprite cloud;
-      if(sense_assets_get(asset,&cloud))zoom=sense_cloud_zoom(cloud.width,cloud.height,w,order[k]==SENSE_RAIN_CLOUD);
+      asset=sense_cloud_asset(asset,&cloud);
+      if(asset)zoom=sense_cloud_zoom(cloud.width,cloud.height,w,order[k]==SENSE_RAIN_CLOUD);
     }
+    /* Lightning flash is a translucent full-screen foreground even when a
+     * licensed bolt sprite is available. */
+    if(order[k]==SENSE_LIGHTNING)sense_rect(ctx,a.x1,a.y1,w,h,0xe6f1ff,alpha/8,0);
     if(asset&&zoom&&sense_sprite_draw(ctx,asset,x,y,alpha,zoom,0))continue;
     switch(order[k]){
     case SENSE_CLOUD:case SENSE_RAIN_CLOUD:
-      sense_cloud_draw(ctx,x,y,p.sprite,alpha*3/5,order[k]==SENSE_RAIN_CLOUD);break;
+      sense_cloud_draw(ctx,x,y,alpha,order[k]==SENSE_RAIN_CLOUD);break;
     case SENSE_RAIN:
       sense_line(ctx,x,y,x-5,y+20,0xa8d5ed,alpha,2);break;
     case SENSE_GLASS:
@@ -1359,8 +1417,6 @@ static void sense_weather_draw(lv_event_t *e) {
       sense_line(ctx,pivot_x+dx/3,pivot_y+dy/3,pivot_x+dx,pivot_y+dy,0x627281,220,3);
       break;}
     case SENSE_LIGHTNING:
-      /* Local flash only, never the status rail or sensor cards. */
-      sense_rect(ctx,a.x1,a.y1,w,h,0xe6f1ff,alpha/8,0);
       sense_line(ctx,x,y,x-13,y+31,0xeaf4ff,alpha,3);
       sense_line(ctx,x-13,y+31,x+8,y+25,0xeaf4ff,alpha,3);
       sense_line(ctx,x+8,y+25,x-5,y+59,0xeaf4ff,alpha,3);break;
@@ -1373,18 +1429,16 @@ static void sense_weather_draw(lv_event_t *e) {
     case SENSE_ICICLE:
       sense_line(ctx,x,y,x-3,y+38*p.scale/256,0xb9e4ff,alpha,4);break;
     case SENSE_SUN_GLOW:{
-      int cx=a.x1+w/2,cy=a.y1+UI_SENSE_ICON_SIZE/2+20;
-      for(int j=0;j<8;j++){
-        int angle=p.angle+j*45;
-        int dx=lv_trigo_sin(angle),dy=lv_trigo_sin(angle+90);
-        sense_line(ctx,cx+dx*102/32767,cy+dy*102/32767,
-                   cx+dx*121/32767,cy+dy*121/32767,0xffd075,alpha,3);
-      }break;}
+      int cx=a.x1+w/2,cy=sense_sun_y(&a);
+      sense_soft_draw(ctx,cx-SENSE_HALO_SIZE/2,cy-SENSE_HALO_SIZE/2,
+                      SENSE_HALO_W,SENSE_HALO_W,sense_halo,SENSE_HALO_ZOOM,0xffd575,alpha);
+      break;}
     case SENSE_STAR:
       sense_line(ctx,x-3,y,x+3,y,0xffedb3,alpha,2);
       sense_line(ctx,x,y-3,x,y+3,0xffedb3,alpha,2);break;
     case SENSE_MIST:
-      sense_rect(ctx,x,y,w/3,18,0xc8d7dd,alpha,9);break;
+      sense_soft_draw(ctx,x,y,SENSE_HAZE_W,SENSE_HAZE_H,sense_haze,SENSE_MIST_ZOOM,
+                      0xc8d7dd,alpha);break;
     case SENSE_WIND:
       sense_line(ctx,x,y,x+w/5,y-3,0xc9d8e4,alpha,2);break;
     case SENSE_FROST:
@@ -1426,8 +1480,8 @@ static void sense_weather_tick(lv_timer_t *timer) {
 static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   if(m->page!=0||m->asleep||m->ota||media.album.active||media_current(&media)||
       !m->weather.valid||m->weather.expired)return sense_weather_stop();
-  /* Restrict the overlay to the intended default home clock/weather rows.
-   * Never cover custom layouts or the three local sensor rows. */
+  /* Full-screen foreground is exclusive to the default Sense home.
+   * Custom layouts, notifications, album, sleep and OTA keep their own surface. */
   bool clock=false,weather=false;
   for(unsigned i=0;i<m->scene.count;i++){
     const scene_item *it=&m->scene.item[i];
@@ -1449,7 +1503,12 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   if(strstr(lower,"thunder")||strstr(lower,"雷"))code=15;
   bool frost=(m->weather.fields&1)&&m->weather.temperature<=-2;
   unsigned key=code|(frost?256u:0);
-  if(sense_weather_ui.played&&sense_weather_ui.key==key)return false;
+  if(sense_weather_ui.played&&sense_weather_ui.key==key){
+    if(sense_weather_ui.layer&&lv_obj_get_child(root,-1)!=sense_weather_ui.layer){
+      lv_obj_move_foreground(sense_weather_ui.layer);return true;
+    }
+    return false;
+  }
   bool changed=sense_weather_stop();
   sense_weather_ui.key=key;sense_weather_ui.played=true;
   uint32_t start=lv_tick_get();
@@ -1463,9 +1522,11 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   }
   sense_assets_tracks(sense_weather_ui.timeline.count);
   sense_weather_ui.frame=start;
-  sense_weather_ui.layer=box(root,UI_MARGIN,UI_SENSE_WEATHER_TOP,UI_GRID_WIDTH,UI_SENSE_WEATHER_H,0,0);
+  sense_weather_ui.layer=box(root,0,0,SCREEN_WIDTH,SCREEN_HEIGHT,0,0);
   lv_obj_set_style_bg_opa(sense_weather_ui.layer,LV_OPA_TRANSP,0);
   lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_CLICK_FOCUSABLE);
+  lv_obj_move_foreground(sense_weather_ui.layer);
   lv_obj_add_event_cb(sense_weather_ui.layer,sense_weather_draw,LV_EVENT_DRAW_MAIN,NULL);
   sense_weather_ui.timer=lv_timer_create(sense_weather_tick,50,NULL);
   if(!sense_weather_ui.timer){sense_weather_stop();return changed;}

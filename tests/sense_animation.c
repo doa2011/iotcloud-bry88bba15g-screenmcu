@@ -11,10 +11,14 @@ int main(void){
  assert(sense_cloud_zoom(1,1,320,true)==2048);
  sense_start(&t,3,false,100,5,true);
  assert(t.count==5&&count(&t,SENSE_CLOUD)==5);
- assert(sense_sample(&t,0,100,&p)&&p.opacity==0&&p.x==-50);
+ assert(sense_sample(&t,0,100,&p)&&p.opacity==0&&p.x==-250);
+ assert(sense_sample(&t,0,100+t.tracks[0].duration-1,&p)&&p.x>=500);
  assert(!sense_sample(&t,0,100+t.tracks[0].duration*5,&p));
  sense_start(&t,12,false,UINT32_MAX-100,8,true);
  assert(count(&t,SENSE_RAIN)==30&&count(&t,SENSE_GLASS)==4&&count(&t,SENSE_WIPER)==1);
+ unsigned rain=0;while(t.tracks[rain].kind!=SENSE_RAIN)rain++;
+ assert(sense_sample(&t,rain,t.start+t.tracks[rain].begin,&p)&&p.y<0);
+ assert(sense_sample(&t,rain,t.start+t.tracks[rain].begin+t.tracks[rain].duration-1,&p)&&p.y>280);
  unsigned w=0;while(t.tracks[w].kind!=SENSE_WIPER)w++;
  assert(!sense_sample(&t,w,t.start+7999,&p));
  assert(sense_sample(&t,w,t.start+8000,&p)&&p.angle==170);

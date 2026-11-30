@@ -37,6 +37,9 @@ typedef struct {
 } screen_media;
 extern screen_media media;
 void media_init(screen_media *);
+/* Give Sense exclusive use of idle RGB storage. JPEG payloads stay pinned;
+ * a later album restore must decode again rather than trust stale pixels. */
+bool media_sense_cache(screen_media *,bool eligible);
 unsigned media_command(screen_media *, const uint8_t *, size_t);
 /* actual_visible is set only after the renderer has presented the overlay. */
 void media_tick(screen_media *, uint32_t, bool asleep, bool suspended);
