@@ -1,12 +1,51 @@
 #include "screen.h"
 #include "ota.h"
 #include "screen_link.h"
+#include "runtime.h"
+#include "sense_assets.h"
 #include <string.h>
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 static screen_model m;
+static screen_runtime preview;
+static uint8_t receipt[44];static unsigned replies;
+static bool preview_send(void *ctx,const char *p,size_t n){
+ (void)ctx;size_t bytes=sizeof(receipt);uint32_t session,seq;
+ if(screen_link_decode(p,n-2,&session,&seq,receipt,&bytes)&&bytes==44&&receipt[0]==SCREEN_MSG_SENSE_STATUS)++replies;
+ return true;
+}
+static void feed_preview(const uint8_t *p,size_t n,uint32_t now){
+ char wire[1536];static uint32_t seq;
+ size_t len=screen_link_encode(wire,sizeof(wire),preview.caps.session,++seq,p,n);
+ assert(len);screen_runtime_feed(&preview,wire,len,now);
+}
+static void check_preview(void){
+ screen_runtime_init(&preview);preview.send=preview_send;
+ preview.caps=(screen_caps){.session=42,.capabilities=SCREEN_CAP_SENSE_INSTALL|SCREEN_CAP_SERVICES,.ready=true};
+ preview.model.asleep=false;preview.model.page=0;
+ uint8_t weather[353]={SC_MSG_WEATHER,0x11};scene_put32(weather+6,1800);
+ memcpy(weather+92,"Clear sky",9);feed_preview(weather,sizeof(weather),UINT32_MAX-100);
+ assert(preview.model.weather.valid&&preview.model.weather.icon==1);
+ uint8_t p[12]={SCREEN_MSG_SENSE,2,1};scene_put32(p+4,1);scene_put32(p+8,3);
+ feed_preview(p,sizeof(p),UINT32_MAX-50);
+ assert(replies==1&&receipt[2]==0&&receipt[3]==3&&scene_u32(receipt+8)==60000);
+ assert(preview.model.weather.icon==3&&preview.sense_preview==3);
+ /* Actual weather refresh is retained without replacing the preview. */
+ weather[1]=0x41;memcpy(weather+92,"Heavy rain",10);feed_preview(weather,sizeof(weather),100);
+ assert(preview.model.weather.icon==3&&preview.sense_real_weather.icon==4);
+ screen_runtime_tick(&preview,59948);assert(preview.sense_preview==3);
+ screen_runtime_tick(&preview,59949);assert(preview.sense_preview==0&&preview.model.weather.icon==4);
+ /* Manual stop, invalid mode, and blocked preview do not modify real data. */
+ scene_put32(p+4,2);scene_put32(p+8,7);feed_preview(p,sizeof(p),61000);
+ assert(preview.sense_preview==7&&!strcmp(preview.model.weather.provider,"sense-test-night"));
+ p[2]=2;scene_put32(p+4,3);scene_put32(p+8,0);feed_preview(p,sizeof(p),62000);
+ assert(preview.sense_preview==0&&preview.model.weather.icon==4);
+ p[2]=1;scene_put32(p+4,4);scene_put32(p+8,8);preview.model.asleep=true;feed_preview(p,sizeof(p),63000);
+ assert(receipt[2]==1&&preview.sense_preview==0&&preview.model.weather.icon==4);
+}
 int main(void){
+ check_preview();
  screen_init(&m);assert(!screen_sample_valid(&m,0,0));m.asleep=true;screen_event(&m,1);assert(!m.asleep&&m.page==0);
  for(unsigned i=0;i<m.scene.pages;i++)screen_event(&m,1);assert(m.page==0);screen_event(&m,1);screen_event(&m,2);assert(m.page==0);
  m.home_page_id=m.scene.page[3].id;screen_event(&m,2);assert(m.page==3);

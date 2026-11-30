@@ -263,6 +263,7 @@ static void receive(void *context, const char *line, size_t length) {
 }
 void screen_runtime_init(screen_runtime *s) {
   screen_init(&s->model);
+  memset(&s->sense_real_weather,0,sizeof(s->sense_real_weather));s->sense_preview=0;
   memset(&s->display, 0, sizeof(s->display));
   s->reminder_wake = false;
   screen_caps_reset(&s->caps);
