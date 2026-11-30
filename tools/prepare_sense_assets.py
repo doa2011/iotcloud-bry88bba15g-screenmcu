@@ -62,44 +62,117 @@ def build_pack(entries, compress=False):
         previous = ident
     return struct.pack("<8sIHH", b"IOTSNS01", offset, len(entries), 0) + directory + payload
 
+# The existing on-device bank is 1 MiB. Keep stable IDs and the v1 codec.
+DEVICE_BANK_BYTES = 0x100000
+
+def hd_limit(ident, path):
+    # Active rendering assets get priority over historical, unused entries.
+    if 15 <= ident <= 23: return 216  # clouds
+    if ident in (49, 50, 51, 54, 64): return 224  # lightning, wiper, streaks
+    if ident in (29, 30): return 160  # frost
+    if 39 <= ident <= 45: return 56  # glass droplets
+    if 70 <= ident <= 74 or 31 <= ident <= 33: return 56
+    if ident == 53: return 40
+    if ident in (77, 78, 79, 82, 90, 96, 99, 100, 102, 113, 119): return 144
+    if path.startswith("Weather/weather_"): return 80
+    return 20
+
+def hd_priority(ident):
+    if 15 <= ident <= 23: return 0
+    if ident in (77, 78, 79, 82, 90, 96, 99, 100, 102, 113, 119): return 1
+    if ident in (49, 50, 51, 54, 64, 29, 30): return 2
+    if 39 <= ident <= 45 or 70 <= ident <= 74 or 31 <= ident <= 33 or ident == 53: return 3
+    return 4
+
+def hd_pixels(im, side):
+    size, raw = convert(im, side)
+    # Invisible RGB is immaterial; canonicalize it for lossless RLE savings.
+    raw = bytearray(raw)
+    for i in range(0, len(raw), 3):
+        if not raw[i+2]:
+            raw[i:i+2] = b"\x00\x00"
+    return size, bytes(raw)
+
+def hd_entries(sources, max_side=480, budget=DEVICE_BANK_BYTES):
+    """Budgeted, deterministic promotion from a small compatible base.
+    No upscaling, no lossy post-resize coding, no oversized bank image.
+    """
+    current = {}
+    cost = 16 + 20 * len(sources)
+    def candidate(ident, im, side):
+        (w,h), raw = hd_pixels(im, side)
+        return (ident,w,h,raw), min(len(raw), len(rle_pixels(raw)))
+    for ident, path, im in sources:
+        side = min(max_side, 64 if path.startswith("Weather/weather_") else 20)
+        entry, size = candidate(ident, im, side)
+        current[ident] = (entry,size)
+        cost += size
+    if cost > budget:
+        raise ValueError("HD base profile exceeds NOR bank")
+    # Round-robin resolution levels avoid spending the whole budget on a
+    # single cloud; active assets win ties at each level.
+    ordered = sorted(sources, key=lambda item: (hd_priority(item[0]), item[0]))
+    for level in (32, 48, 64, 80, 96, 128, 144, 160, 192, 216, 224):
+        for ident,path,im in ordered:
+            side = min(level, hd_limit(ident,path), max_side)
+            old, old_cost = current[ident]
+            if side <= max(old[1],old[2]) or max(im.size) <= max(old[1],old[2]):
+                continue
+            entry, new_cost = candidate(ident,im,side)
+            if cost-old_cost+new_cost <= budget:
+                current[ident] = (entry,new_cost)
+                cost += new_cost-old_cost
+    return [current[ident][0] for ident,_,_ in sources]
+
 def main():
     from PIL import Image
     import io
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("checkout", type=Path)
     ap.add_argument("output", type=Path)
-    ap.add_argument("--max-side", type=int, default=160)
-    ap.add_argument("--device-small", action="store_true", help="Experimental small sprite profile for the 16 KiB resident cache")
+    ap.add_argument("--max-side", type=int, default=None)
+    profiles = ap.add_mutually_exclusive_group()
+    profiles.add_argument("--device-small", action="store_true", help="Legacy 16 KiB profile")
+    profiles.add_argument("--device-hd", action="store_true", help="Budgeted HD profile for shared RGB cache")
     ap.add_argument("--compress", action="store_true", help="Use lossless RLE where smaller; requires async bank reader")
     ap.add_argument("--confirm-local-use", action="store_true", required=True)
     args = ap.parse_args()
+    if args.max_side is None:
+        args.max_side = 480 if args.device_hd else 160
     if not 16 <= args.max_side <= 480:
         ap.error("max-side must be 16..480")
     lock = json.loads(LOCK.read_text())
     root = args.checkout / lock["source_root"]
     args.output.mkdir(parents=True, exist_ok=True)
-    records, entries = [], []
+    records, entries, sources = [], [], []
     for ident, entry in enumerate(lock["assets"], 1):
         data = (root / entry["path"]).read_bytes()
         verify_blob(data, entry)
         with Image.open(io.BytesIO(data)) as im:
+            sources.append((ident,entry["path"],im.convert("RGBA")))
+    if args.device_hd:
+        entries = hd_entries(sources,args.max_side)
+    else:
+        for ident,path,im in sources:
             side = args.max_side
             if args.device_small:
-                # Preserve recognizable icon silhouettes; smaller precipitation sprites.
-                side = min(side, 64 if entry['path'].startswith('Weather/weather_') else 20)
-            (w,h), pixels = convert(im, side)
-        name = entry["path"].replace("/", "__") + ".rgb565a8"
+                side = min(side,64 if path.startswith("Weather/weather_") else 20)
+            (w,h),pixels = convert(im,side)
+            entries.append((ident,w,h,pixels))
+    for (ident,w,h,pixels),(_,path,im) in zip(entries,sources):
+        name = path.replace("/", "__") + ".rgb565a8"
         (args.output / name).write_bytes(pixels)
-        entries.append((ident,w,h,pixels))
-        records.append(dict(id=ident, source=entry["path"], file=name, width=w, height=h,
+        records.append(dict(id=ident, source=path, file=name, width=w, height=h,
+                            original_width=im.width, original_height=im.height,
                             bytes=len(pixels), crc32=f"{zlib.crc32(pixels):08x}"))
     manifest = dict(schema=1, encoding="RGB565LE+A8", source_commit=lock["commit"],
+                    profile="device-hd" if args.device_hd else "device-small" if args.device_small else "custom",
                     total_bytes=sum(r["bytes"] for r in records), assets=records)
-    pack = build_pack(entries, args.compress)
-    if args.device_small and len(pack) > 0x100000:
-        raise ValueError("device-small pack exceeds candidate read-only bank")
+    pack = build_pack(entries, args.compress or args.device_hd)
+    if (args.device_small or args.device_hd) and len(pack) > DEVICE_BANK_BYTES:
+        raise ValueError("device pack exceeds candidate NOR bank")
     manifest['pack_bytes'] = len(pack)
-    manifest['compression'] = 'optional-rle' if args.compress else 'raw'
+    manifest['compression'] = 'optional-rle' if args.compress or args.device_hd else 'raw'
     (args.output / "sense.pack").write_bytes(pack)
     (args.output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     print(f'{len(records)} assets, {manifest["total_bytes"]} decoded bytes')

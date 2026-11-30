@@ -196,7 +196,7 @@ static bool sense_sprite_draw(lv_draw_ctx_t *ctx,unsigned id,int x,int y,
   d.pivot=(lv_point_t){0,0};
   /* Large, softly shaded textures benefit from interpolation. Keep the
    * native/small precipitation sprites on the inexpensive path. */
-  d.antialias=zoom>LV_IMG_ZOOM_NONE &&
+  d.antialias=zoom!=LV_IMG_ZOOM_NONE &&
       ((id>=SENSE_ASSET_CLOUD_1&&id<=SENSE_ASSET_CLOUD_9)||id>=SENSE_ASSET_ICON_1||
        id==SENSE_ASSET_STREAKS||(id>=SENSE_ASSET_GLASS_1&&id<=SENSE_ASSET_GLASS_7));
   lv_area_t r={x,y,x+a.width-1,y+a.height-1};
@@ -353,18 +353,19 @@ static const lv_font_t *fit_font(const char *s,unsigned target,bool numeric,int 
     target-=4;
   }
 }
-/* Three retained RGB565 tiles. Rasterize digit masks only when the pair
- * changes; resample just the hinged half on each frame. All buffers are
- * fixed SDRAM BSS, with no per-frame allocation or NOR access. */
-/* Equal tiles: same clock72 glyphs, same projection and scale. Smaller
- * source raster (104x80) allows all three to fit the previous SDRAM budget. */
-#define FLIP_W 104
-#define FLIP_H 80
-#define FLIP_MASK_BYTES(n) (((n)+3u)/4u)
+/* Native-resolution flip tiles. The two main tiles and the small seconds
+ * tile retain their own masks/pixels; weather owns the separate shared RGB
+ * arena. No pointers into the media decoder are retained by the clock. */
+#define FLIP_W 195
+#define FLIP_H 150
+#define FLIP_SECOND_W 58
+#define FLIP_SECOND_H 45
+#define FLIP_MASK_BYTES(n) (n)
 #define FLIP_PIXELS (FLIP_W*FLIP_H)
-static uint8_t flip_masks[3][2][FLIP_MASK_BYTES(FLIP_PIXELS)];
-static lv_color_t flip_pixels[3][FLIP_PIXELS];
-_Static_assert(sizeof(flip_masks)+sizeof(flip_pixels)<=62400u,"flip tile budget");
+#define FLIP_SECOND_PIXELS (FLIP_SECOND_W*FLIP_SECOND_H)
+static uint8_t flip_masks[2][2][FLIP_PIXELS],flip_second_masks[2][FLIP_SECOND_PIXELS];
+static lv_color_t flip_pixels[2][FLIP_PIXELS],flip_second_pixels[FLIP_SECOND_PIXELS];
+_Static_assert(sizeof(flip_masks)+sizeof(flip_pixels)+sizeof(flip_second_masks)+sizeof(flip_second_pixels)<=245000u,"HD flip tile budget");
 typedef struct {
   lv_obj_t *surface,*image;
   const lv_font_t *font;
@@ -382,31 +383,43 @@ typedef struct {
 static clock_home_state clock_home;
 static void clock_mask(clock_flip_panel *p,const char *v,uint8_t *mask) {
   memset(mask,0,FLIP_MASK_BYTES((size_t)p->w*p->h));
+  /* Render the existing 144px glyphs into final panel pixels with sampled
+   * coverage. The reference canvas is twice the old 104x80 raster. */
+  const int rw=208,rh=160;
   lv_font_glyph_dsc_t glyph[2]={0};
   int width=0;
   for(unsigned k=0;k<2;k++){
-    if(lv_font_get_glyph_dsc(p->font,&glyph[k],(uint8_t)v[k],0))
-      width+=glyph[k].adv_w;
+    if(lv_font_get_glyph_dsc(p->font,&glyph[k],(uint8_t)v[k],0))width+=glyph[k].adv_w;
   }
-  int x=(p->w-width+2)/2;
+  int x=(rw-width+4)/2;
+  unsigned samples=p->w<=FLIP_SECOND_W?4u:2u;
+  unsigned divisor=samples*samples;
   for(unsigned k=0;k<2;k++){
     const lv_font_glyph_dsc_t *g=&glyph[k];
     const uint8_t *bits=lv_font_get_glyph_bitmap(p->font,(uint8_t)v[k]);
     unsigned bpp=g->bpp;
     if(bits&&(bpp==1||bpp==2||bpp==4||bpp==8)){
       int left=x+g->ofs_x;
-      int top=(p->h-p->font->line_height)/2+p->font->line_height-p->font->base_line-g->box_h-g->ofs_y;
-      for(unsigned y=0;y<g->box_h;y++)for(unsigned xx=0;xx<g->box_w;xx++){
-        int dx=left+(int)xx,dy=top+(int)y;
-        if(dx<0||dx>=p->w||dy<0||dy>=p->h)continue;
-        unsigned bit=(y*g->box_w+xx)*bpp;
-        unsigned level=(bits[bit/8]>>(8-bpp-bit%8))&((1u<<bpp)-1);
-        unsigned pos=(unsigned)(dy*p->w+dx),shift=(3u-pos%4u)*2u;
-        unsigned coverage=(level*3u+((1u<<bpp)-1)/2u)/((1u<<bpp)-1);
-        mask[pos/4u]=(uint8_t)((mask[pos/4u]&~(3u<<shift))|(coverage<<shift));
+      int top=(rh-p->font->line_height)/2+p->font->line_height-p->font->base_line-g->box_h-g->ofs_y;
+      int x0=left*p->w/rw-1,x1=(left+g->box_w)*p->w/rw+1;
+      int y0=top*p->h/rh-1,y1=(top+g->box_h)*p->h/rh+1;
+      if(x0<0)x0=0;if(y0<0)y0=0;if(x1>=p->w)x1=p->w-1;if(y1>=p->h)y1=p->h-1;
+      unsigned max=(1u<<bpp)-1;
+      for(int dy=y0;dy<=y1;dy++)for(int dx=x0;dx<=x1;dx++){
+        unsigned sum=0;
+        for(unsigned sy=0;sy<samples;sy++)for(unsigned sx=0;sx<samples;sx++){
+          int gx=(int)(((2u*samples*(unsigned)dx+2u*sx+1u)*(unsigned)rw)/(2u*samples*(unsigned)p->w))-left;
+          int gy=(int)(((2u*samples*(unsigned)dy+2u*sy+1u)*(unsigned)rh)/(2u*samples*(unsigned)p->h))-top;
+          if(gx<0||gy<0||gx>=g->box_w||gy>=g->box_h)continue;
+          unsigned bit=((unsigned)gy*g->box_w+(unsigned)gx)*bpp;
+          sum+=(bits[bit/8]>>(8-bpp-bit%8))&max;
+        }
+        unsigned coverage=(sum*255u+divisor*max/2u)/(divisor*max);
+        unsigned pos=(unsigned)(dy*p->w+dx);
+        if(coverage>mask[pos])mask[pos]=(uint8_t)coverage;
       }
     }
-    x+=g->adv_w-2;
+    x+=g->adv_w-4;
   }
 }
 static void clock_paint(clock_flip_panel *p,uint32_t elapsed) {
@@ -431,7 +444,7 @@ static void clock_paint(clock_flip_panel *p,uint32_t elapsed) {
     if(flap){shade=shade*(255-pose.shade)/255;fg=fg*(255-pose.shade/2)/255;}
     for(int x=0;x<p->w;x++){
       unsigned pos=(unsigned)(src_y*p->w+x);
-      unsigned a=((mask[pos/4u]>>((3u-pos%4u)*2u))&3u)*85u;
+      unsigned a=mask[pos];
       unsigned v=(shade*(255-a)+fg*a+127)/255;
       if(y==half-1||y==half)v=8;
       if(y==half+1)v=43;
@@ -469,7 +482,8 @@ static void clock_panel_create(clock_flip_panel *p,lv_obj_t *parent,int x,int y,
                                unsigned zoom) {
   p->w=w;p->h=h;p->font=font;
   unsigned slot=(unsigned)(p-clock_home.panel);
-  p->old_mask=flip_masks[slot][0];p->new_mask=flip_masks[slot][1];p->pixels=flip_pixels[slot];
+  if(slot==2){p->old_mask=flip_second_masks[0];p->new_mask=flip_second_masks[1];p->pixels=flip_second_pixels;}
+  else {p->old_mask=flip_masks[slot][0];p->new_mask=flip_masks[slot][1];p->pixels=flip_pixels[slot];}
   p->surface=box(parent,x,y,w*zoom/256,h*zoom/256,0x17191d,8);
   p->descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=(unsigned)w,.h=(unsigned)h},
     .data_size=(unsigned)w*h*2u,.data=(const uint8_t *)p->pixels};
@@ -513,19 +527,15 @@ static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h,bool
   } else {strcpy(hh,"--");strcpy(mm,"--");strcpy(ss,"--");}
   if(clock_home.card!=c) {
     clock_home_reset();clock_home.card=c;
-    /* Keep the hour/minute pair centered and dominant. The seconds tile is
-     * exactly 30% scale and overlaps the minute tile's lower-right corner. */
-    /* The default home date now lives in the header. Enlarge the pair
-     * by 20% without increasing the retained raster allocation. */
-    const unsigned main_zoom=top_date?480:400,seconds_zoom=main_zoom*3/10;
-    const int tile=FLIP_W*main_zoom/256,tile_h=FLIP_H*main_zoom/256;
-    const int small=FLIP_W*seconds_zoom/256,small_h=FLIP_H*seconds_zoom/256;
+    /* Keep the proven on-screen geometry; render each tile at 1:1. */
+    const int tile=top_date?FLIP_W:162,tile_h=top_date?FLIP_H:125;
+    const int small=top_date?FLIP_SECOND_W:48,small_h=top_date?FLIP_SECOND_H:37;
     const int gap=12,left=(w-(2*tile+gap))/2,top=top_date?(h-tile_h)/2:42;
     const int minute_x=left+tile+gap;
-    clock_panel_create(&clock_home.panel[0],c,left,top,FLIP_W,FLIP_H,hh,&clock72,main_zoom);
-    clock_panel_create(&clock_home.panel[1],c,minute_x,top,FLIP_W,FLIP_H,mm,&clock72,main_zoom);
+    clock_panel_create(&clock_home.panel[0],c,left,top,tile,tile_h,hh,&clock_font,256);
+    clock_panel_create(&clock_home.panel[1],c,minute_x,top,tile,tile_h,mm,&clock_font,256);
     clock_panel_create(&clock_home.panel[2],c,minute_x+tile-small,
-                       top+tile_h-small_h,FLIP_W,FLIP_H,ss,&clock72,seconds_zoom);
+                       top+tile_h-small_h,small,small_h,ss,&clock_font,256);
     if(!top_date)clock_home.date=label(c,12,0,220,40,"",&zh32,wc(3));
   }
   bool animate=!m->asleep&&!m->ota&&!media.album.active;
@@ -1172,11 +1182,11 @@ static void sense_line(lv_draw_ctx_t *ctx,int x,int y,int xx,int yy,
   d.width=width;d.round_start=d.round_end=1;
   lv_point_t a={x,y},b={xx,yy};lv_draw_line(ctx,&d,&a,&b);
 }
-/* Small reusable alpha textures: 32x16 haze and 24x24 solar halo.
- * No large SDRAM allocation or storage IO in the draw path. */
-#define SENSE_HAZE_W 32
-#define SENSE_HAZE_H 16
-#define SENSE_HALO_W 24
+/* Higher-resolution reusable haze/halo, preserving physical dimensions.
+ * Fixed SDRAM buffers; no storage IO in the draw path. */
+#define SENSE_HAZE_W 96
+#define SENSE_HAZE_H 48
+#define SENSE_HALO_W 96
 static uint8_t sense_haze[SENSE_HAZE_W*SENSE_HAZE_H*3];
 static uint8_t sense_halo[SENSE_HALO_W*SENSE_HALO_W*3];
 static bool sense_soft_ready;
@@ -1195,7 +1205,7 @@ static void sense_soft_init(void){
   }
   for(int y=0;y<SENSE_HALO_W;y++)for(int x=0;x<SENSE_HALO_W;x++){
     int dx=2*x+1-SENSE_HALO_W,dy=2*y+1-SENSE_HALO_W;
-    int r2=dx*dx+dy*dy;
+    int r2=(dx*dx+dy*dy)*24*24/(SENSE_HALO_W*SENSE_HALO_W);
     int a=180-r2*180/(SENSE_HALO_W*SENSE_HALO_W);
     if(a<0)a=0;
     if(r2<180)a=a*r2/180;
@@ -1224,13 +1234,13 @@ static unsigned sense_cloud_asset(unsigned id,sense_sprite *sprite){
 static int sense_sun_y(const lv_area_t *a){
   return a->y1+UI_SENSE_WEATHER_TOP+12+8+UI_SENSE_ICON_SIZE/2;
 }
-#define SENSE_HALO_ZOOM 3072u
+#define SENSE_HALO_ZOOM 768u
 #define SENSE_HALO_SIZE 288
-#define SENSE_MIST_ZOOM 1536u
+#define SENSE_MIST_ZOOM 512u
 #define SENSE_MIST_W 192
 #define SENSE_MIST_H 96
 static void sense_cloud_draw(lv_draw_ctx_t *ctx,int x,int y,unsigned alpha,bool dark){
-  sense_soft_draw(ctx,x,y,SENSE_HAZE_W,SENSE_HAZE_H,sense_haze,1280,
+  sense_soft_draw(ctx,x,y,SENSE_HAZE_W,SENSE_HAZE_H,sense_haze,427,
                  dark?0x708290:0xcadce5,alpha*3/5);
 }
 /* Approximate the original two moving gradient stops with twelve strips.
@@ -1274,6 +1284,15 @@ static bool sense_wiper_sprite(lv_draw_ctx_t *ctx,int x,int y,int length,int ang
 static bool sense_area_intersects(const lv_area_t *a,const lv_area_t *b) {
   return a->x1<=b->x2&&a->x2>=b->x1&&a->y1<=b->y2&&a->y2>=b->y1;
 }
+/* Limit particle footprints independently of pack resolution. Old small
+ * packs retain their original native size; HD resources can downsample. */
+static unsigned sense_particle_zoom(unsigned kind,const sense_sprite *s,unsigned zoom){
+  unsigned side=s->width>s->height?s->width:s->height,limit=0;
+  switch(kind){case SENSE_RAIN:limit=32;break;case SENSE_GLASS:limit=40;break;
+    case SENSE_SNOW:limit=40;break;case SENSE_ICICLE:limit=48;break;default:break;}
+  if(limit&&side>limit)zoom=zoom*limit/side;
+  return zoom?zoom:1;
+}
 static void sense_weather_track_bounds(const lv_area_t *a,unsigned kind,
                                        const sense_pose *p,lv_area_t *r) {
   int w=lv_area_get_width(a),h=lv_area_get_height(a);
@@ -1311,6 +1330,7 @@ static void sense_weather_track_bounds(const lv_area_t *a,unsigned kind,
   if(asset&&zoom&&(cloud?sense_cloud_asset(asset,&sprite)!=0:sense_assets_get(asset,&sprite))){
     if(cloud)
       zoom=sense_cloud_zoom(sprite.width,sprite.height,w,kind==SENSE_RAIN_CLOUD);
+    else zoom=sense_particle_zoom(kind,&sprite,zoom);
     lv_area_t actual;
     _lv_img_buf_get_transformed_area(&actual,sprite.width,sprite.height,0,zoom,&(lv_point_t){0,0});
     lv_area_move(&actual,sprite_x,sprite_y);
@@ -1392,6 +1412,9 @@ static void sense_weather_draw(lv_event_t *e) {
       sense_sprite cloud;
       asset=sense_cloud_asset(asset,&cloud);
       if(asset)zoom=sense_cloud_zoom(cloud.width,cloud.height,w,order[k]==SENSE_RAIN_CLOUD);
+    }else if(asset&&zoom){
+      sense_sprite sprite;
+      if(sense_assets_get(asset,&sprite))zoom=sense_particle_zoom(order[k],&sprite,zoom);
     }
     /* Lightning flash is a translucent full-screen foreground even when a
      * licensed bolt sprite is available. */

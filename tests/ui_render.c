@@ -529,6 +529,12 @@ static void htc_homepage(void) {
  assert(lv_obj_get_y(hour)==lv_obj_get_y(minute));
  assert(lv_obj_get_width(hour)==lv_obj_get_width(minute));
  assert(lv_obj_get_width(hour)==195&&lv_obj_get_height(hour)==150);
+ for(unsigned i=0;i<3;i++){
+  lv_obj_t *tile=lv_obj_get_child(clock,i),*img=lv_obj_get_child(tile,0);
+  assert(lv_img_get_zoom(img)==256);
+  const lv_img_dsc_t *src=lv_img_get_src(img);
+  assert(src&&src->header.w==lv_obj_get_width(tile)&&src->header.h==lv_obj_get_height(tile));
+ }
  inside(clock);
  assert(abs(lv_obj_get_width(seconds)*10-lv_obj_get_width(minute)*3)<=10);
  assert(lv_obj_get_x(seconds)>lv_obj_get_x(minute)&&lv_obj_get_y(seconds)>lv_obj_get_y(minute));
