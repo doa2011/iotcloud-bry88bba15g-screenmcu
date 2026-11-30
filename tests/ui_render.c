@@ -516,14 +516,22 @@ static void htc_homepage(void) {
  assert(find(lv_scr_act(),"CO2")&&find(lv_scr_act(),"温度")&&find(lv_scr_act(),"PM2.5"));
  assert(!find(lv_scr_act(),"湿度"));assert(lv_anim_count_running()==0);
  lv_obj_t *date=find(lv_scr_act(),"周五 10-04");assert(date);
- lv_obj_t *clock=lv_obj_get_parent(date);
- assert(lv_obj_get_x(date)==12&&lv_obj_get_y(date)==0);
+ assert(lv_obj_get_parent(date)==lv_scr_act());
+ assert(lv_obj_get_x(date)==UI_MARGIN&&lv_obj_get_y(date)==UI_MARGIN+2);
+ lv_obj_t *clock=NULL;
+ for(unsigned i=0;i<lv_obj_get_child_cnt(lv_scr_act());i++){
+  lv_obj_t *candidate=lv_obj_get_child(lv_scr_act(),i);
+  if(lv_obj_get_y(candidate)==UI_GRID_TOP&&lv_obj_get_height(candidate)==UI_SENSE_CLOCK_H&&
+     lv_obj_get_width(candidate)==UI_GRID_WIDTH){clock=candidate;break;}
+ }
+ assert(clock);
  lv_obj_t *hour=lv_obj_get_child(clock,0),*minute=lv_obj_get_child(clock,1),*seconds=lv_obj_get_child(clock,2);
  assert(lv_obj_get_y(hour)==lv_obj_get_y(minute));
  assert(lv_obj_get_width(hour)==lv_obj_get_width(minute));
  assert(abs(lv_obj_get_width(seconds)*10-lv_obj_get_width(minute)*3)<=10);
  assert(lv_obj_get_x(seconds)>lv_obj_get_x(minute)&&lv_obj_get_y(seconds)>lv_obj_get_y(minute));
- assert(lv_obj_get_y(seconds)+lv_obj_get_height(seconds)<=UI_SENSE_CLOCK_H-24);
+ assert(lv_obj_get_x(seconds)+lv_obj_get_width(seconds)==lv_obj_get_x(minute)+lv_obj_get_width(minute));
+ assert(lv_obj_get_y(seconds)+lv_obj_get_height(seconds)==lv_obj_get_y(minute)+lv_obj_get_height(minute));
  rain_icon(UI_SENSE_ICON_SIZE);
  lv_obj_t *c0=lv_obj_get_parent(find(lv_scr_act(),"CO2"));
  lv_obj_t *c1=lv_obj_get_parent(find(lv_scr_act(),"温度"));
@@ -585,7 +593,12 @@ static void sense_weather_render(void) {
  assert(memcmp(image,frame,sizeof(frame)));
  const unsigned sensor_start=UI_SENSE_SENSOR_TOP*SCREEN_WIDTH;
  assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
- lv_tick_inc(5000);lv_timer_handler();draw();artifact("sense-weather-wiper");
+ for(unsigned i=0;i<6;i++){
+  lv_tick_inc(50);lv_timer_handler();draw();
+  memcpy(image,frame,sizeof(frame));lv_obj_invalidate(lv_scr_act());draw();
+  assert(!memcmp(image,frame,sizeof(frame)));
+ }
+ lv_tick_inc(4700);lv_timer_handler();draw();artifact("sense-weather-wiper");
  lv_tick_inc(60000);lv_timer_handler();draw();artifact("sense-weather-replay-start");
  memcpy(image,frame,sizeof(frame));
  lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-replay-rain");
