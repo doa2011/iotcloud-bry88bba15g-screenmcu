@@ -38,7 +38,7 @@ static bool image_alpha(lv_draw_ctx_t *ctx,const lv_draw_img_dsc_t *dsc,
       lv_opa_t opa=alpha>=LV_OPA_MAX?dsc->opa:
           (lv_opa_t)(((uint32_t)dsc->opa*alpha)>>8);
       if(opa>=LV_OPA_MAX)dst[x]=foreground;
-      else if(opa>LV_OPA_MIN)dst[x]=lv_color_mix(foreground,dst[x],opa);
+      else if(opa)dst[x]=lv_color_mix(foreground,dst[x],opa);
     }
   }
   return true;
