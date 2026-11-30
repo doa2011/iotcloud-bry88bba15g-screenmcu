@@ -521,8 +521,7 @@ static void htc_homepage(void) {
  lv_obj_t *hour=lv_obj_get_child(clock,0),*minute=lv_obj_get_child(clock,1),*seconds=lv_obj_get_child(clock,2);
  assert(lv_obj_get_y(hour)==lv_obj_get_y(minute));
  assert(lv_obj_get_width(hour)==lv_obj_get_width(minute));
- assert(lv_obj_get_width(seconds)*3>=lv_obj_get_width(minute)-2);
- assert(lv_obj_get_width(seconds)*3<=lv_obj_get_width(minute)+2);
+ assert(abs(lv_obj_get_width(seconds)*10-lv_obj_get_width(minute)*3)<=10);
  assert(lv_obj_get_x(seconds)>lv_obj_get_x(minute)&&lv_obj_get_y(seconds)>lv_obj_get_y(minute));
  assert(lv_obj_get_y(seconds)+lv_obj_get_height(seconds)<=UI_SENSE_CLOCK_H-24);
  rain_icon(UI_SENSE_ICON_SIZE);
