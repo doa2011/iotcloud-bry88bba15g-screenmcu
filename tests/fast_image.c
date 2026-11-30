@@ -56,5 +56,35 @@ int main(void) {
       assert(false);
     }
   }
-  puts("PASS: 32 complete native frames match LVGL, including clipping and fallback styles");
+  /* RGB565+A8 sprite path must match LVGL's reference compositor exactly. */
+  static uint8_t alpha_pixels[48 * 36 * 3];
+  for(unsigned y=0;y<36;y++)for(unsigned x=0;x<48;x++) {
+    unsigned i=(y*48+x)*3;
+    uint16_t color=(uint16_t)((x*7919u+y*5807u)&65535u);
+    alpha_pixels[i]=(uint8_t)color;alpha_pixels[i+1]=(uint8_t)(color>>8);
+    alpha_pixels[i+2]=(uint8_t)((x*37u+y*19u)&255u);
+  }
+  lv_img_dsc_t alpha_descriptor={.header={.cf=LV_IMG_CF_TRUE_COLOR_ALPHA,.w=48,.h=36},
+      .data_size=sizeof(alpha_pixels),.data=alpha_pixels};
+  lv_img_set_src(image,&alpha_descriptor);
+  lv_img_set_zoom(image,LV_IMG_ZOOM_NONE);lv_img_set_angle(image,0);
+  lv_obj_set_style_radius(clip,0,0);lv_obj_set_style_clip_corner(clip,false,0);
+  lv_obj_set_size(clip,456,640);lv_obj_center(image);
+  for(unsigned opacity=0;opacity<3;opacity++) {
+    lv_obj_set_style_img_opa(image,opacity==0?LV_OPA_COVER:opacity==1?LV_OPA_50:LV_OPA_80,0);
+    display->driver->draw_ctx->draw_img_decoded=lv_draw_sw_img_decoded;
+    lv_obj_invalidate(lv_scr_act());lv_refr_now(display);
+    memcpy(reference,frame,sizeof(frame));
+    screen_draw_ctx_init(display->driver,display->driver->draw_ctx);
+    lv_obj_invalidate(lv_scr_act());lv_refr_now(display);
+    if(memcmp(reference,frame,sizeof(frame))) {
+      fprintf(stderr,"alpha renderer mismatch opacity=%u\n",opacity);
+      for(unsigned i=0;i<sizeof(frame)/sizeof(*frame);i++)if(frame[i]!=reference[i]) {
+        fprintf(stderr,"first alpha pixel (%u,%u): %04x != %04x\n",
+                i%480,i/480,frame[i],reference[i]);break;
+      }
+      assert(false);
+    }
+  }
+  puts("PASS: RGB565 scaling and RGB565+A8 blending match LVGL reference output");
 }
