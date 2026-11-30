@@ -134,7 +134,7 @@ int main(void) {
    * cancellation releases its NOR/media hold and permits the next update. */
   assert(m.staged && !maintenance_query(&m, 101));
   assert(m.staged && maintenance_media_blocked(&m));
-  text(&m, "+download_bin:ERROR<0070>\\r\\n");
+  text(&m, "+download_bin:ERROR<0070>\r\n");
   assert(!m.staged && !m.state && !maintenance_media_blocked(&m));
   /* Repeat a full-size image after explicit cancellation, without resetting
    * either UART owner. */
