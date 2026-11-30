@@ -109,6 +109,7 @@ int main(void) {
     sprintf(ending + 9 + 2 * i, "%02x", digest[i]);
   strcat(ending, "\r\n");
   assert(maintenance_query(&m, 0));
+  assert(!maintenance_query(&m, 1)); /* One raw UART owner at a time. */
   text(&m, summary);
   assert(m.state == 2);
   text(&m, "+start_ota:OK\r\n");
@@ -129,7 +130,14 @@ int main(void) {
   text(&m, ending);
   assert(!m.state && !inhibited && entries == 1 && exits == 1);
   assert(!business);
-  /* Repeat a full-size image without resetting either UART owner. */
+  /* A staged image cannot be overwritten by a second query. Explicit host
+   * cancellation releases its NOR/media hold and permits the next update. */
+  assert(m.staged && !maintenance_query(&m, 101));
+  assert(m.staged && maintenance_media_blocked(&m));
+  text(&m, "+download_bin:ERROR<0070>\\r\\n");
+  assert(!m.staged && !m.state && !maintenance_media_blocked(&m));
+  /* Repeat a full-size image after explicit cancellation, without resetting
+   * either UART owner. */
   used = 0;
   m.clock = clock_ms;
   slow_flash = true;
