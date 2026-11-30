@@ -1,0 +1,608 @@
+{
+  "schema": 1,
+  "repository": "artemshuba/htchome",
+  "commit": "9f8c265cf2ee01626ab0a2139488a81b8052d26f",
+  "source_root": "v2/Widgets/WeatherClockWidget/Resources/",
+  "assets": [
+    {
+      "path": "FlipAnim/Background/flip_bg.png",
+      "git_blob": "a8e7ac108718547878d604480724b4735c73674b",
+      "bytes": 3958
+    },
+    {
+      "path": "FlipAnim/Background/flip_clock_tab_down.png",
+      "git_blob": "72e535d329629eb8735659de134b3f3757acbb77",
+      "bytes": 1222
+    },
+    {
+      "path": "FlipAnim/Background/flip_clock_tab_up.png",
+      "git_blob": "ae25927609607523a8d89fed1d35b8ae2fe73229",
+      "bytes": 1305
+    },
+    {
+      "path": "FlipAnim/Background/shadow.png",
+      "git_blob": "a5e1c44af3f3318630c73b14050e817a7d5cc5e8",
+      "bytes": 4402
+    },
+    {
+      "path": "FlipAnim/Digits/0.png",
+      "git_blob": "2f357c5dd228808f7cedcec828b0ef4cc11d268e",
+      "bytes": 2680
+    },
+    {
+      "path": "FlipAnim/Digits/1.png",
+      "git_blob": "92c01c2731c73eb2cdffd8d2631fd6ad3ccd7633",
+      "bytes": 1008
+    },
+    {
+      "path": "FlipAnim/Digits/2.png",
+      "git_blob": "0b5e7a7ff4c278a946408f074bf77cad677ab534",
+      "bytes": 2490
+    },
+    {
+      "path": "FlipAnim/Digits/3.png",
+      "git_blob": "2bcb1c0e23997297f647c7d179cb1b443e5bb6cf",
+      "bytes": 2943
+    },
+    {
+      "path": "FlipAnim/Digits/4.png",
+      "git_blob": "519247b00fe3463a90cc07df49e6732738bbbde1",
+      "bytes": 1826
+    },
+    {
+      "path": "FlipAnim/Digits/5.png",
+      "git_blob": "f289fa47fe0714e32d3426024da5176022711a88",
+      "bytes": 2522
+    },
+    {
+      "path": "FlipAnim/Digits/6.png",
+      "git_blob": "22dd34dad40ac35ed512eaa124c6f93a938a6ce8",
+      "bytes": 3030
+    },
+    {
+      "path": "FlipAnim/Digits/7.png",
+      "git_blob": "e1adf2e7fd359e43df285f6154a6ff881836c8dd",
+      "bytes": 1776
+    },
+    {
+      "path": "FlipAnim/Digits/8.png",
+      "git_blob": "14fa91993b490c6dbba9d384d26c1c6557cbf2ab",
+      "bytes": 3244
+    },
+    {
+      "path": "FlipAnim/Digits/9.png",
+      "git_blob": "36b53f1eda1198b305fdee7d8aa96156df93ea7b",
+      "bytes": 3093
+    },
+    {
+      "path": "Weather/cloud_1.png",
+      "git_blob": "3e0ee41c1e48a0f377c6d38194765fbec0bbb46b",
+      "bytes": 43635
+    },
+    {
+      "path": "Weather/cloud_2.png",
+      "git_blob": "839446ad54ae42f5281334ed82e6a8b322a02c13",
+      "bytes": 43118
+    },
+    {
+      "path": "Weather/cloud_3.png",
+      "git_blob": "57cadf6f37333f78fdc214349c512f03f2ea1a0e",
+      "bytes": 23444
+    },
+    {
+      "path": "Weather/cloud_4.png",
+      "git_blob": "48b9cadec3acdc0e7d439a004759547a2dc4c844",
+      "bytes": 42735
+    },
+    {
+      "path": "Weather/cloud_5.png",
+      "git_blob": "37a719eff3cbedddc9d880d535815ffb8d9d011e",
+      "bytes": 52054
+    },
+    {
+      "path": "Weather/cloud_6.png",
+      "git_blob": "5ede5f5ad39bfebaaa664bb09064ffb2ab1f7f9e",
+      "bytes": 55060
+    },
+    {
+      "path": "Weather/cloud_7.png",
+      "git_blob": "70041f9dd89bac4e219eef6f38e1f051f1b3afcd",
+      "bytes": 36232
+    },
+    {
+      "path": "Weather/cloud_8.png",
+      "git_blob": "945b8fe9550659d349e283247ca759129d28ce4f",
+      "bytes": 33064
+    },
+    {
+      "path": "Weather/cloud_9.png",
+      "git_blob": "b8bc9b8884ba6f547d23fc677404fca6b9fd4c09",
+      "bytes": 15325
+    },
+    {
+      "path": "Weather/fall_ice.png",
+      "git_blob": "45e03f79961830f2c6dfe996b1b96405d7d0c700",
+      "bytes": 5742
+    },
+    {
+      "path": "Weather/fall_sleet.png",
+      "git_blob": "54c56ba55498085d29097cd6a1ce1f4a40f4a2eb",
+      "bytes": 559
+    },
+    {
+      "path": "Weather/fall_snowflake.png",
+      "git_blob": "884e459116b06cccd1a84c8803e91f71c1c5505b",
+      "bytes": 4067
+    },
+    {
+      "path": "Weather/flare.png",
+      "git_blob": "cb43b9bc20eb0b1163dddcab243880a3a8a25def",
+      "bytes": 19310
+    },
+    {
+      "path": "Weather/fog.png",
+      "git_blob": "5eae4b4f77d04b7423b6178475c0c1e1334f1420",
+      "bytes": 155257
+    },
+    {
+      "path": "Weather/frost_left.png",
+      "git_blob": "5065354f479b63d773d84e6e217ddf972efa33a7",
+      "bytes": 10251
+    },
+    {
+      "path": "Weather/frost_right.png",
+      "git_blob": "a27bdce535cd0cd43b879796706c8c332592c9ba",
+      "bytes": 8555
+    },
+    {
+      "path": "Weather/icicle1.png",
+      "git_blob": "1704c11ecbf5abe6d3ffc2d81830e0734cfaf1b9",
+      "bytes": 4257
+    },
+    {
+      "path": "Weather/icicle2.png",
+      "git_blob": "b74d8c37e5bacbe7e42716586e2f2ff6ff49f9e2",
+      "bytes": 3886
+    },
+    {
+      "path": "Weather/icicle3.png",
+      "git_blob": "6986350f0b89b404933eede965f420427e03ce64",
+      "bytes": 4602
+    },
+    {
+      "path": "Weather/layer_cloud1.png",
+      "git_blob": "b07c4bface29dffdf14a631029952cd5af48d144",
+      "bytes": 30139
+    },
+    {
+      "path": "Weather/layer_cloud2.png",
+      "git_blob": "a0223527764ba33914e31bf1d2508ca612647c2f",
+      "bytes": 31729
+    },
+    {
+      "path": "Weather/layer_cloud3.png",
+      "git_blob": "dc20479e6d3e86f0c06d04df3d6a1d5f6ad58870",
+      "bytes": 22919
+    },
+    {
+      "path": "Weather/layer_cloud4.png",
+      "git_blob": "ade66fb4313b6c43a6d0d73c78dabf10da9f2f04",
+      "bytes": 18872
+    },
+    {
+      "path": "Weather/layer_cloud5.png",
+      "git_blob": "8d252d73c107b0d6fa5ac0a778cd269043f31326",
+      "bytes": 11968
+    },
+    {
+      "path": "Weather/layer_drop1.png",
+      "git_blob": "90be139ff3b39670d5bd011a5c0f5f4781b990db",
+      "bytes": 1637
+    },
+    {
+      "path": "Weather/layer_drop2.png",
+      "git_blob": "cc656a163cadc830e7653ad3def5df7ce1f0ea34",
+      "bytes": 838
+    },
+    {
+      "path": "Weather/layer_drop3.png",
+      "git_blob": "57611502026e58bb154c3af96809e2311e589f09",
+      "bytes": 958
+    },
+    {
+      "path": "Weather/layer_drop4.png",
+      "git_blob": "3c6916a92497610c3ab1c4805dd34fbe4883ab10",
+      "bytes": 1070
+    },
+    {
+      "path": "Weather/layer_drop5.png",
+      "git_blob": "fcfd1b656e3825a2f161af2feb9bc28e51657e9e",
+      "bytes": 1683
+    },
+    {
+      "path": "Weather/layer_drop6.png",
+      "git_blob": "08f2fb4aae10f90afda967e095110ee30adbdb97",
+      "bytes": 2018
+    },
+    {
+      "path": "Weather/layer_drop7.png",
+      "git_blob": "63acc8111a8dc1898714ccae670e28389596be55",
+      "bytes": 1588
+    },
+    {
+      "path": "Weather/layer_flur1.png",
+      "git_blob": "d8ba8093a4818790ef99459c860d60b4979f1d0d",
+      "bytes": 6969
+    },
+    {
+      "path": "Weather/layer_flur2.png",
+      "git_blob": "0e8aa5da5af689b507d40ce0885dc1236bbfd512",
+      "bytes": 7728
+    },
+    {
+      "path": "Weather/layer_stars2.png",
+      "git_blob": "ff8150ad5a9e26fffb0f83f85816c58e9f56efb2",
+      "bytes": 102824
+    },
+    {
+      "path": "Weather/lightning_01.png",
+      "git_blob": "7257876456ff9811c09c6377ab11acc3c93179e1",
+      "bytes": 52188
+    },
+    {
+      "path": "Weather/lightning_02.png",
+      "git_blob": "0e6981eed7ccbdd6f49c41da836d79464cb5f662",
+      "bytes": 43982
+    },
+    {
+      "path": "Weather/lightning_03.png",
+      "git_blob": "0743b097a7a0fdcefd1728276a874588fb11ff6d",
+      "bytes": 69049
+    },
+    {
+      "path": "Weather/overlay_icon.png",
+      "git_blob": "b63e4636fbdc41939e5b3c29820ea3c38bb7f345",
+      "bytes": 4162
+    },
+    {
+      "path": "Weather/rain_fall.png",
+      "git_blob": "60fdfb11c84233d00a17af03191b6316c7e54819",
+      "bytes": 1225
+    },
+    {
+      "path": "Weather/rain_wiper.png",
+      "git_blob": "a80585dced2bd41d525ae326440cd6ff51b3ef2f",
+      "bytes": 81034
+    },
+    {
+      "path": "Weather/rain.png",
+      "git_blob": "f71a135e1c2a5352cbef5c3094a86bc69c256764",
+      "bytes": 13622
+    },
+    {
+      "path": "Weather/rain1.png",
+      "git_blob": "b014b005a7828402f8ea110fcb60ca2a5c08a5ce",
+      "bytes": 195
+    },
+    {
+      "path": "Weather/rain2.png",
+      "git_blob": "2510e34ad12a6dc83d848014897ea100e7c7acf0",
+      "bytes": 184
+    },
+    {
+      "path": "Weather/rain3.png",
+      "git_blob": "6706f3721f9e104d0c3d88333b623029fe2b1884",
+      "bytes": 189
+    },
+    {
+      "path": "Weather/raindrop_01.png",
+      "git_blob": "a5fb2b3dfb5e143bb4c61fcb7fe5a4e08fb5731d",
+      "bytes": 1068
+    },
+    {
+      "path": "Weather/raindrop_02.png",
+      "git_blob": "02bba5c2ea21cd9432516abc14c7e81b24666efe",
+      "bytes": 1096
+    },
+    {
+      "path": "Weather/raindrop_03.png",
+      "git_blob": "50c15b5b171f87ad6d8042d2293e4d1901d79d8b",
+      "bytes": 1024
+    },
+    {
+      "path": "Weather/raindrop_04.png",
+      "git_blob": "088fc770478392674aa33d122d3b093ee7c98468",
+      "bytes": 459
+    },
+    {
+      "path": "Weather/raindrop_05.png",
+      "git_blob": "8fdbc78ae8c54018b06c23ba2a32ed6fd3281263",
+      "bytes": 436
+    },
+    {
+      "path": "Weather/raindrop_streaks.png",
+      "git_blob": "61a395d34cfd46c92bf96de0c9940f008af86296",
+      "bytes": 118239
+    },
+    {
+      "path": "Weather/snow1.png",
+      "git_blob": "9338f2b55fb2a19d55de1969c2e4838c4fd79aa0",
+      "bytes": 265
+    },
+    {
+      "path": "Weather/snow2.png",
+      "git_blob": "fe7e052a9ae0c583509f310e3ed52b42e1e87c70",
+      "bytes": 215
+    },
+    {
+      "path": "Weather/snow3.png",
+      "git_blob": "6e032eecd6085af0b37378e8afdaad6c6bc467a0",
+      "bytes": 320
+    },
+    {
+      "path": "Weather/snow4.png",
+      "git_blob": "02179edff760ae8c38e747140fc47bd7a58487e1",
+      "bytes": 189
+    },
+    {
+      "path": "Weather/snow5.png",
+      "git_blob": "db47b9b7541cef87014414138cfbe67172212701",
+      "bytes": 291
+    },
+    {
+      "path": "Weather/snowflake1.png",
+      "git_blob": "f80a0a9013aab99a0cff175d634b66c8b3a30e00",
+      "bytes": 2982
+    },
+    {
+      "path": "Weather/snowflake2.png",
+      "git_blob": "50a1c90278df656cf4b83864e0387f94168ca850",
+      "bytes": 3027
+    },
+    {
+      "path": "Weather/snowflake3.png",
+      "git_blob": "5855e116aaef68d9d48a229a0711694ccc542093",
+      "bytes": 2948
+    },
+    {
+      "path": "Weather/snowflake4.png",
+      "git_blob": "8771a6669afecc5681cab7de70e375ff757f4add",
+      "bytes": 2993
+    },
+    {
+      "path": "Weather/snowflake5.png",
+      "git_blob": "97cbc4db499cce7e275f5fe43368d938392e59f6",
+      "bytes": 2872
+    },
+    {
+      "path": "Weather/sun_glow.png",
+      "git_blob": "f1f2eb8f39f13c0db49954229c383cf6dd838f40",
+      "bytes": 75782
+    },
+    {
+      "path": "Weather/sun.png",
+      "git_blob": "e3e7fb9250afbd7bf0cf670c153fceb6369372f2",
+      "bytes": 76394
+    },
+    {
+      "path": "Weather/weather_1.png",
+      "git_blob": "7bf597479d442725fcefa2aeff62487cbb3a919b",
+      "bytes": 75926
+    },
+    {
+      "path": "Weather/weather_11.png",
+      "git_blob": "440d5125428f4ccaccbd6c93d6854a78c11b112f",
+      "bytes": 84130
+    },
+    {
+      "path": "Weather/weather_12.png",
+      "git_blob": "caed3ccf10e9f481e839563cf9f9f7df210cf575",
+      "bytes": 93965
+    },
+    {
+      "path": "Weather/weather_13.png",
+      "git_blob": "76664ecbc7156b0eade1c4150d57c4019ebf1370",
+      "bytes": 107509
+    },
+    {
+      "path": "Weather/weather_14.png",
+      "git_blob": "0f6418268af13b06626eee182e7b8e9f79b02e0b",
+      "bytes": 108829
+    },
+    {
+      "path": "Weather/weather_15.png",
+      "git_blob": "b44b60413513203b216babf157b6c6d9c99bb608",
+      "bytes": 112409
+    },
+    {
+      "path": "Weather/weather_16.png",
+      "git_blob": "4cc5998c9dafd5e3f63bb0c3eaae6dea75c973c2",
+      "bytes": 111997
+    },
+    {
+      "path": "Weather/weather_17.png",
+      "git_blob": "1198b6cbc1fd24372afc963e21d036068a2c2a42",
+      "bytes": 113623
+    },
+    {
+      "path": "Weather/weather_18.png",
+      "git_blob": "3707eca4c837f227b0685b781eabe79430ea9cc6",
+      "bytes": 110424
+    },
+    {
+      "path": "Weather/weather_19.png",
+      "git_blob": "97537859112b11abbe1f0f59c127e22afb122399",
+      "bytes": 77115
+    },
+    {
+      "path": "Weather/weather_2.png",
+      "git_blob": "47ab2308df6489f6e59396c4bd0db6d128d42467",
+      "bytes": 81608
+    },
+    {
+      "path": "Weather/weather_20.png",
+      "git_blob": "01f42d67e35f1a05e98bc844aca2eec62614c635",
+      "bytes": 83896
+    },
+    {
+      "path": "Weather/weather_21.png",
+      "git_blob": "2dae5f85c5975b2dc867cc3f7406c6eb3b6bd505",
+      "bytes": 86874
+    },
+    {
+      "path": "Weather/weather_22.png",
+      "git_blob": "3a1f183fc56e1bc3e0f7ab23c0946ca388ab6075",
+      "bytes": 85173
+    },
+    {
+      "path": "Weather/weather_23.png",
+      "git_blob": "75f0065099a60747757edc6cb9a60b4bcc8db221",
+      "bytes": 90493
+    },
+    {
+      "path": "Weather/weather_24.png",
+      "git_blob": "9f9558689317973c54dae52986f6993b64d8254a",
+      "bytes": 77420
+    },
+    {
+      "path": "Weather/weather_25.png",
+      "git_blob": "166908fa6309e8f42437866e9d9bf55ee9535282",
+      "bytes": 77585
+    },
+    {
+      "path": "Weather/weather_26.png",
+      "git_blob": "8084ac67c4c4571742d398d6d82f69011d55b9fc",
+      "bytes": 114370
+    },
+    {
+      "path": "Weather/weather_29.png",
+      "git_blob": "98a262bb5487350c468830925482f0bd91c2cf16",
+      "bytes": 113598
+    },
+    {
+      "path": "Weather/weather_3.png",
+      "git_blob": "39c0038e3e18a3f28ef91c713bb39454fcc4c788",
+      "bytes": 82667
+    },
+    {
+      "path": "Weather/weather_30.png",
+      "git_blob": "1634ae3ffabcdac7cc7a0f23124a6f5205487ce4",
+      "bytes": 63086
+    },
+    {
+      "path": "Weather/weather_31.png",
+      "git_blob": "c41be852324171eefe889a0471edabe8519d14b2",
+      "bytes": 70260
+    },
+    {
+      "path": "Weather/weather_32.png",
+      "git_blob": "41de313540f59bb3b188b173569cd4aee57b07be",
+      "bytes": 90482
+    },
+    {
+      "path": "Weather/weather_33.png",
+      "git_blob": "f6442674d9f8347ba24890d6fb1944816b805c9d",
+      "bytes": 34005
+    },
+    {
+      "path": "Weather/weather_34.png",
+      "git_blob": "1a949d4bd4ca1b6dece0349122b21a410184dc56",
+      "bytes": 59544
+    },
+    {
+      "path": "Weather/weather_35.png",
+      "git_blob": "ef9ce14a227cc6fc0de26933e2f2843f1898df0f",
+      "bytes": 62080
+    },
+    {
+      "path": "Weather/weather_36.png",
+      "git_blob": "7e07c483cccd6948f5485e554882bb54d3bca29d",
+      "bytes": 60639
+    },
+    {
+      "path": "Weather/weather_37.png",
+      "git_blob": "98619f7c3e2226c826c030f721729f4f6db22deb",
+      "bytes": 124770
+    },
+    {
+      "path": "Weather/weather_38.png",
+      "git_blob": "349173e9676e978aeb8fe3bbf91ca1e296537a98",
+      "bytes": 80144
+    },
+    {
+      "path": "Weather/weather_39.png",
+      "git_blob": "39b0cc48392ee3a2db2d9367ae321ec0d25c1ad8",
+      "bytes": 106259
+    },
+    {
+      "path": "Weather/weather_4.png",
+      "git_blob": "dc80a6f1b3de330c8703843942564bb26d30e99b",
+      "bytes": 84789
+    },
+    {
+      "path": "Weather/weather_40.png",
+      "git_blob": "453364b9886273d97ee3654d29e02d9eb243b99b",
+      "bytes": 104610
+    },
+    {
+      "path": "Weather/weather_41.png",
+      "git_blob": "08bb8830b8a5ffb7cd30bfdaaa60323b3befbc12",
+      "bytes": 105647
+    },
+    {
+      "path": "Weather/weather_42.png",
+      "git_blob": "3627ff389e74e008b2cec0b9ad4b71de6d5f5ca6",
+      "bytes": 107684
+    },
+    {
+      "path": "Weather/weather_43.png",
+      "git_blob": "57dd81e14d6bc216201ada96213a1294b410e491",
+      "bytes": 79504
+    },
+    {
+      "path": "Weather/weather_44.png",
+      "git_blob": "ae2e90d4183be84d7ec04e2e978413e25fd95ea1",
+      "bytes": 77823
+    },
+    {
+      "path": "Weather/weather_5.png",
+      "git_blob": "12454fae93ee456008b2a1bec1540a58179afebf",
+      "bytes": 118590
+    },
+    {
+      "path": "Weather/weather_51.png",
+      "git_blob": "4307e447e3d7e0a27b83d7584f6da5c9f0f4e791",
+      "bytes": 71313
+    },
+    {
+      "path": "Weather/weather_52.png",
+      "git_blob": "f803d7d8caba66f0ba53f6d3f825cb52617fa456",
+      "bytes": 56537
+    },
+    {
+      "path": "Weather/weather_53.png",
+      "git_blob": "62cbb2b4d13be806b8cee37319072fa66166153c",
+      "bytes": 34772
+    },
+    {
+      "path": "Weather/weather_54.png",
+      "git_blob": "d9f08430d2ceb3d1661c707f931809b6d0d60cd7",
+      "bytes": 59587
+    },
+    {
+      "path": "Weather/weather_6.png",
+      "git_blob": "4fc849f85b2161e2b31b539cd1d04fa378524612",
+      "bytes": 92521
+    },
+    {
+      "path": "Weather/weather_7.png",
+      "git_blob": "343a656ee39858b70d3cf79d8aeddd1abc7a96ac",
+      "bytes": 68834
+    },
+    {
+      "path": "Weather/weather_8.png",
+      "git_blob": "37eaa56f34fe4d4fecff6b9a071617fe09f8c80a",
+      "bytes": 89231
+    }
+  ]
+}

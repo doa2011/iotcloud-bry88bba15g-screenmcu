@@ -22,8 +22,26 @@ jobs:
           node-version: '22'
       - run: cmake -S . -B build -DLVGL_DIR="$PWD/.deps/lvgl" -DCJSON_DIR="$PWD/.deps/cjson" -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j4
+      - run: mkdir -p build/ui-evidence
       - run: ctest --test-dir build --output-on-failure
+        env:
+          SCREEN_UI_EVIDENCE: ${{ github.workspace }}/build/ui-evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-ui-evidence
+          path: build/ui-evidence/sense-*.ppm
+          if-no-files-found: error
       - run: node --test tests/ui_preview_model.mjs
+      - run: python3 -m pip install Pillow==11.3.0
+      - run: python3 tests/test_sense_assets.py
+      - uses: actions/checkout@v4
+        with:
+          repository: artemshuba/htchome
+          ref: 9f8c265cf2ee01626ab0a2139488a81b8052d26f
+          path: .deps/htchome
+          persist-credentials: false
+      - run: python3 tools/prepare_sense_assets.py .deps/htchome "$RUNNER_TEMP/sense-local" --device-small --compress --confirm-local-use
+      - run: python3 -c 'import json,os,pathlib; p=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"sense-local/manifest.json").read_text()); print("Real source PNGs",len(p["assets"]),"pack bytes",p["pack_bytes"]); assert len(p["assets"])==120'
 
   screen-firmware:
     name: Build SWM34S screen MCU firmware
@@ -85,6 +103,11 @@ jobs:
             -DCJSON_DIR="$PWD/.deps/cjson"
       - name: Compile SWM34S firmware
         run: cmake --build build-arm --target screen_firmware --parallel 2
+      - name: Check compiled OTA reset handoff
+        run: |
+          toolchain="$HOME/.cache/phicomm/toolchains/arm-gnu-toolchain-13.3.rel1-x86_64-arm-none-eabi"
+          "$toolchain/bin/arm-none-eabi-objdump" -d --disassemble=board_ota_restart build-arm/screen_firmware.elf > build-arm/ota-reset-disassembly.txt
+          python3 tools/check_ota_reset.py build-arm/ota-reset-disassembly.txt
       - name: Verify firmware package
         run: |
           test -s build-arm/screen_firmware.bin
@@ -102,5 +125,6 @@ jobs:
             build-arm/screen_firmware.map
             build-arm/manifest.json
             build-arm/SHA256SUMS
+            build-arm/ota-reset-disassembly.txt
           if-no-files-found: error
           retention-days: 30

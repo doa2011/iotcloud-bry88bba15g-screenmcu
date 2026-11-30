@@ -1,0 +1,146 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "sense_animation.h"
+#include <string.h>
+/* Timings independently transcribed from HTC Home 2.x, pinned in
+ * docs/sense-animation.md. Bounded integer sampling for embedded rendering. */
+static uint32_t mix(uint32_t x) {
+ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; return x^(x>>16);
+}
+static unsigned rnd(uint32_t s,unsigned n){return n?mix(s)%n:0;}
+static void add(sense_timeline *t,unsigned kind,unsigned count,unsigned seed) {
+ for(unsigned i=0;i<count&&t->count<SENSE_MAX_TRACKS;i++){
+  sense_track *p=&t->tracks[t->count++];
+  p->kind=(uint8_t)kind;p->seed=(uint16_t)mix(seed+kind*65537u+i);
+  unsigned s=p->seed;
+  switch(kind){
+   case SENSE_CLOUD:p->duration=9000+rnd(s,11000);p->repeats=5;break;
+   case SENSE_RAIN:p->begin=2500+100*i;p->duration=900+rnd(s,500);p->repeats=25;break;
+   case SENSE_GLASS:p->begin=1700+rnd(s,3800)+2000*i;p->duration=6000+rnd(s,1500);p->repeats=2;break;
+   case SENSE_RAIN_CLOUD:p->duration=35500;p->repeats=1;p->sprite=(uint8_t)i;break;
+   case SENSE_WIPER:p->begin=8000;p->duration=1600;p->repeats=1;break;
+   case SENSE_LIGHTNING:p->begin=3000+rnd(s,2500)+1000*(i+1);p->duration=560;p->repeats=3;p->sprite=(uint8_t)i;break;
+   case SENSE_SNOW:p->begin=2500+100*i;p->duration=3500+rnd(s,1000);p->repeats=8;break;
+   case SENSE_ICICLE:p->begin=1500+rnd(s,1000);p->duration=11500;p->repeats=1;p->sprite=(uint8_t)i;break;
+   case SENSE_FROST:p->begin=3000;p->duration=14700;p->repeats=1;break;
+   case SENSE_SUN_GLOW:p->duration=6000;p->repeats=3;break;
+   case SENSE_STAR:p->begin=100*i;p->duration=2600+rnd(s,2200);p->repeats=5;p->sprite=(uint8_t)i;break;
+   case SENSE_MIST:p->duration=8000+rnd(s,4000);p->repeats=3;p->sprite=(uint8_t)i;break;
+   case SENSE_WIND:p->begin=180*i;p->duration=2200+rnd(s,1500);p->repeats=7;p->sprite=(uint8_t)i;break;
+  }
+ }
+}
+void sense_start(sense_timeline *t,uint8_t code,bool frost,uint32_t now,uint16_t seed,bool wiper){
+ memset(t,0,sizeof(*t));t->start=now;
+ /* Prioritize frost tracks so a storm plus frost still fits the fixed pool. */
+ if(frost){add(t,SENSE_FROST,1,seed);add(t,SENSE_ICICLE,3,seed);}
+ switch(code){
+ case 1:add(t,SENSE_SUN_GLOW,1,seed);break;
+ case 2:add(t,SENSE_SUN_GLOW,1,seed);add(t,SENSE_CLOUD,3,seed);break;
+ case 33:add(t,SENSE_STAR,7,seed);break;
+ case 35:add(t,SENSE_STAR,5,seed);add(t,SENSE_CLOUD,3,seed);break;
+ case 5:case 11:add(t,SENSE_MIST,5,seed);break;
+ case 32:add(t,SENSE_WIND,6,seed);break;
+ case 3:case 6:case 7:case 8:case 38:add(t,SENSE_CLOUD,5,seed);break;
+ case 15:case 16:case 17:add(t,SENSE_LIGHTNING,2,seed); /* fall through */
+ case 12:case 13:case 14:case 18:
+  add(t,SENSE_RAIN_CLOUD,2,seed);if(wiper)add(t,SENSE_WIPER,1,seed);
+  add(t,SENSE_GLASS,4,seed);add(t,SENSE_RAIN,30,seed);break;
+ case 19:case 20:case 21:case 22:case 23:case 24:case 25:
+  add(t,SENSE_RAIN_CLOUD,2,seed);add(t,SENSE_SNOW,30,seed);break;
+ default:break; /* Unknown weather remains static. */
+ }
+}
+static unsigned fade(unsigned n,unsigned duration){return n>=duration?255u:n*255u/duration;}
+bool sense_sample(const sense_timeline *t,unsigned i,uint32_t now,sense_pose *o){
+ if(!t||!o||i>=t->count)return false;
+ const sense_track *p=&t->tracks[i];uint32_t elapsed=now-t->start;
+ if(elapsed<p->begin)return false;
+ elapsed-=p->begin;unsigned dur=p->duration,cycle,at;
+ if(p->kind==SENSE_LIGHTNING){
+  /* Leave the characteristic 3-5.5 s gaps between later flashes. */
+  unsigned interval=dur+3000+rnd(p->seed,2500)+1500*(p->sprite+1);
+  cycle=elapsed/interval;at=elapsed%interval;
+  if(at>=dur)return false;
+ }else{cycle=elapsed/dur;at=elapsed%dur;}
+ if(cycle>=p->repeats)return false;
+ unsigned s=mix(p->seed+cycle*65537u);unsigned q=at*1000u/dur;
+ *o=(sense_pose){.opacity=255,.scale=256};
+ switch(p->kind){
+ case SENSE_CLOUD:
+  o->sprite=(uint8_t)(1+rnd(s,9));o->x=(int16_t)(-50+(int)(350*q/1000));o->y=(int16_t)rnd(s+1,100);
+  if(at<300)o->opacity=(uint8_t)fade(at,300);
+  if(at>dur-1000)o->opacity=(uint8_t)(255-fade(at-(dur-1000),300));
+  break;
+ case SENSE_RAIN:
+  o->x=(int16_t)(120+rnd(s,260));o->y=(int16_t)(50+250*q/1000);o->opacity=179;break;
+ case SENSE_GLASS:
+  o->sprite=(uint8_t)(1+rnd(s,7));o->x=(int16_t)(120+rnd(s+1,260));
+  {unsigned y=120+rnd(s+2,80);o->y=(int16_t)(y+(300-y)*q/1000);}
+  o->opacity=(uint8_t)fade(at,300);break;
+ case SENSE_RAIN_CLOUD:
+  o->sprite=p->sprite?6:8;o->y=p->sprite?-20:-40;
+  if(at<3500)o->x=(int16_t)(p->sprite?250-(int)(70*at/3500):(int)(60*at/3500));
+  else if(at<32000)o->x=p->sprite?180:60;
+  else o->x=(int16_t)(p->sprite?180-(int)(70*(at-32000)/3500):60+(int)(60*(at-32000)/3500));
+  o->opacity=(uint8_t)(242*fade(at,300)/255);
+  if(at>=33000)o->opacity=(uint8_t)(242*(255-fade(at-33000,500))/255);
+  break;
+ case SENSE_WIPER:
+  o->angle=(int16_t)(at<800?170-(int)(340*at/800):-170+(int)(340*(at-800)/800));break;
+ case SENSE_LIGHTNING:{
+  static const uint8_t alpha[]={0,179,128,255,179,204,179,128,0};
+  unsigned k=at/70,r=at%70;
+  o->opacity=(uint8_t)((alpha[k]*(70-r)+alpha[k+1]*r)/70);
+  o->sprite=(uint8_t)(1+rnd(s,3));o->x=p->sprite?270:120;o->y=p->sprite?85:55;break;}
+ case SENSE_SNOW:
+  o->sprite=(uint8_t)(1+rnd(s,5));o->scale=(uint16_t)(91+rnd(s+1,275));
+  o->x=(int16_t)(120+rnd(s+2,260)+(int)(rnd(s+3,81))-40);
+  /* Small bounded wind sway; deterministic in elapsed time. */
+  o->x+=(int16_t)((int)(q<500?q:1000-q)*(int)(rnd(s+4,31))/500-15);
+  o->y=(int16_t)(50+250*q/1000);
+  if(q>=700)o->opacity=(uint8_t)(255-fade(at-dur*7/10,500));
+  break;
+ case SENSE_ICICLE:
+  o->sprite=(uint8_t)(3-p->sprite);o->x=(int16_t)(102+139*p->sprite);o->y=30;
+  o->scale=(uint16_t)(256*fade(at,2700)/255);
+  if(at>dur-500)o->opacity=(uint8_t)(255-fade(at-(dur-500),500));
+  break;
+ case SENSE_SUN_GLOW:
+  o->angle=(int16_t)(at*45u/dur);o->opacity=(uint8_t)(65+((q<500?q:1000-q)*110)/500);break;
+ case SENSE_STAR:
+  o->sprite=p->sprite;o->x=(int16_t)(80+rnd(s,340));o->y=(int16_t)(15+rnd(s+1,125));
+  o->opacity=(uint8_t)((q<500?q:1000-q)*230/500);break;
+ case SENSE_MIST:
+  o->x=(int16_t)(-120+(int)(500*q/1000));o->y=(int16_t)(75+p->sprite*22);
+  o->opacity=(uint8_t)((q<500?q:1000-q)*90/500);break;
+ case SENSE_WIND:
+  o->x=(int16_t)(-90+(int)(590*q/1000));o->y=(int16_t)(50+p->sprite*25);
+  o->opacity=(uint8_t)((q<500?q:1000-q)*180/500);break;
+ case SENSE_FROST:
+  o->opacity=(uint8_t)(102*fade(at,1500)/255);
+  if(at>=14000)o->opacity=(uint8_t)(102*(255-fade(at-14000,700))/255);
+  break;
+ }
+ return true;
+}
+sense_flip_pose sense_flip(uint32_t elapsed){
+ /* Fixed-point approximation of the original 180 degree fold: accelerating
+  * first 80%, decelerating last 20%, with a projected half-page height.
+  * Output height is normalized 0..1000; no floating point or trigonometry. */
+ if(elapsed>=500)return (sense_flip_pose){1000,1,0};
+ unsigned t=elapsed*2,angle;
+ if(t<800)angle=t*t/800;else{unsigned r=1000-t;angle=1000-r*r/200;}
+ /* angle maps 0..1000 to 0..180 degrees. Use a parabolic cosine approx. */
+ unsigned dist=angle<500?500-angle:angle-500;
+ unsigned h=dist*(1500-dist)/500;
+ return (sense_flip_pose){(uint16_t)h,(uint8_t)(angle>=500),(uint8_t)((1000-h)*140/1000)};
+}
+
+/* Resource pack uses tiny textures to bound NOR and decoded cache use.
+ * Scale at draw time, not at load time; max 8x, preserve aspect ratio. */
+unsigned sense_cloud_zoom(unsigned width,unsigned height,unsigned area_width,bool dark){
+ unsigned side=width>height?width:height;if(!side)return 256;
+ unsigned target=area_width*(dark?45u:32u)/100u;
+ unsigned z=target*256u/side;
+ return z<256?256:z>2048?2048:z;
+}

@@ -6,6 +6,7 @@
 #include "rtc.h"
 #include "lvgl.h"
 #include "resources.h"
+#include "sense_assets.h"
 #include "font_bank.h"
 #include "responsive_font.h"
 #include "wallpaper.h"
@@ -72,7 +73,8 @@ static uint32_t sensor_step IRAM;
 enum { STAGE_EARLY = 1, STAGE_WINDOW, STAGE_SDRAM, STAGE_BSS,
        STAGE_FACTORY, STAGE_RTC, STAGE_SENSORS, STAGE_LVGL, STAGE_PANEL,
        STAGE_NORMAL, STAGE_RTC_TICK, STAGE_SENSOR_TICK, STAGE_POWER,
-       STAGE_RENDER };
+       STAGE_RENDER, STAGE_OTA_CHECK, STAGE_OTA_COMMITTED,
+       STAGE_OTA_QUIESCE, STAGE_OTA_RESET, STAGE_OTA_HANDOFF };
 static void stage(uint32_t value) { fault_record[0] = value; __DSB(); }
 static void recovery_latch(bool held) {
   fault_latch_check = held ? ~0x52454356u : 0;
@@ -201,8 +203,14 @@ static void line(void *ctx, const char *p, size_t n) {
     return;
   }
   if (n == 17 && !memcmp(p, "+screen_recover:1", 17)) {
-    guard.held = true;
-    maintenance_query(&maintenance, board_ms);
+    /* Claim the recovery hold only after the maintenance UART owner accepts
+     * the request. A duplicate/stale request must not strand a normal session. */
+    if (maintenance_query(&maintenance, board_ms)) {
+      guard.held = true;
+    } else {
+      static const char busy[] = "screen_ota_error maintenance_busy\r\n";
+      board_send(NULL, busy, sizeof(busy) - 1);
+    }
     return;
   }
   if (normal_ready) {
@@ -219,14 +227,18 @@ static void guard_reset(void *context) {
   board_delay(30);
   NVIC_SystemReset();
 }
+static bool ota_boot_committed IRAM;
 static bool guard_install(void *context) {
   (void)context;
   if (normal_ready) screen_module_inhibit(&runtime.module, true);
   /* Installation may be requested while the diagnostic startup is held,
    * before the normal path acknowledges the preceding factory copy. */
+  stage(STAGE_OTA_CHECK);
   bool ok = maintenance.staged &&
             screen_boot_ack(&boot_control) &&
             screen_boot_commit(&boot_control, &maintenance.update);
+  ota_boot_committed = ok;
+  if (ok) stage(STAGE_OTA_COMMITTED);
   /* A failed activation must release a temporary recovery hold. Otherwise
    * startup remains in the recovery loop and never initializes sensors.
    * Preserve forced fault-recovery holds: only a normal OTA recovery is released. */
@@ -235,11 +247,51 @@ static bool guard_install(void *context) {
     guard.released = true;
   }
   /* A lost reply must not leave a running application permanently inhibited. */
-  if (normal_ready) screen_module_inhibit(&runtime.module, wallpaper.active || font_bank.active);
+  if (normal_ready) screen_module_inhibit(&runtime.module, ok || wallpaper.active || font_bank.active);
   return ok;
 }
 static void guard_restart(void *context) {
   (void)context;
+  if (ota_boot_committed) {
+    /* The A1 record is already committed. Keep the diagnostic stage visible
+     * while NOR/SFC finish their last operation, and retry transient busy
+     * responses instead of abandoning the MCU with its sensor module held. */
+    stage(STAGE_OTA_HANDOFF);
+    bool handoff_ready = false;
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+      if (board_ota_handoff_ready()) {
+        handoff_ready = true;
+        break;
+      }
+      board_watchdog_feed();
+      if (attempt != 2) board_delay(20);
+    }
+    if (!handoff_ready) {
+      board_send(NULL, "screen_ota_error reset_handoff_busy\r\n",
+                 sizeof("screen_ota_error reset_handoff_busy\r\n") - 1);
+      /* The verified A1 flag remains intact for a later reset/retry. Restore
+       * the running application's module instead of silently leaving PD12 low. */
+      if (normal_ready) screen_module_inhibit(&runtime.module, false);
+      return;
+    }
+    board_module_write(NULL, false);
+    recovery_latch(false);
+    stage(STAGE_OTA_QUIESCE);
+    board_lvgl_tick_stop();
+    if (panel_ready) {
+      LCD_Stop(LCD);
+      /* DMA2D normally finishes before pump(); stop any residual bus master. */
+      SYS->PRSTEN = 0x55;
+      SYS->PRSTR0 |= SYS_PRSTR0_DMA2D_Msk;
+      __DSB();
+      SYS->PRSTR0 &= ~SYS_PRSTR0_DMA2D_Msk;
+      SYS->PRSTEN = 0;
+      SYS->CLKEN0 &= ~SYS_CLKEN0_DMA2D_Msk;
+      board_jpeg_idle();
+    }
+    stage(STAGE_OTA_RESET);
+    board_ota_restart();
+  }
   board_module_write(NULL, false);
   recovery_latch(false);
   board_delay(30);
@@ -256,6 +308,7 @@ static uint32_t maintenance_clock(void *context) {
 static void sensors_reset(void);
 static void media_board_maintenance_released(void);
 static void maintenance_activity(void *context, bool active) {
+  if(active&&normal_ready)sense_install_cancel();
   if (!active) {
     media_board_maintenance_released();
     /* abort_transfer() clears staged/state before invoking this callback.
@@ -274,13 +327,14 @@ static void maintenance_activity(void *context, bool active) {
       screen_runtime_calibration_cancel(&runtime);
       runtime.calibration_valid_since[1] = 0;
     }
-    power.ota = runtime.model.ota = active;
-    runtime.model.asleep = active ? false : power.asleep;
+    const bool busy = active || maintenance_media_blocked(&maintenance);
+    power.ota = runtime.model.ota = busy;
+    runtime.model.asleep = busy ? false : power.asleep;
     /* Apply before the first bounded NOR erase can block the normal tick. */
     if (active) board_backlight(power_backlight_target(0,
         runtime.display.configured ? runtime.display.policy.ceiling : 100,
         false, true));
-    screen_module_inhibit(&runtime.module, active || wallpaper.active || font_bank.active);
+    screen_module_inhibit(&runtime.module, busy || wallpaper.active || font_bank.active);
     if (active) air_stopped();
     sensors_reset();
     screen_runtime_module_report(&runtime);
@@ -290,7 +344,7 @@ static void maintenance_activity(void *context, bool active) {
 static void wallpaper_activity(void *context,bool active) {
   (void)context;
   if(normal_ready){
-    screen_module_inhibit(&runtime.module,active || maintenance.state || wallpaper.active || font_bank.active);
+    screen_module_inhibit(&runtime.module,active || maintenance_media_blocked(&maintenance) || wallpaper.active || font_bank.active);
     if(active)air_stopped();
   }
 }
@@ -666,11 +720,14 @@ static void power_tick_board(void) {
       power_in_dnd(runtime.model.hour * 60 + runtime.model.minute,
                    start / 100 * 60 + start % 100, end / 100 * 60 + end % 100,
                    (factory.settings[14] | factory.settings[15] << 8) != 0);
-  power.ota = maintenance.state != 0;
+  power.ota = maintenance_media_blocked(&maintenance);
   runtime.model.ota = power.ota;
   bool extended = runtime.display.configured && runtime.caps.ready &&
                   (runtime.caps.capabilities & SCREEN_CAP_DISPLAY);
-  power.extended = extended;
+  bool album = media.album.active && !power.ota;
+  unsigned policy_page=runtime.model.page;
+  unsigned *display_page=album?&policy_page:&runtime.model.page;
+  power.extended = extended || album;
   bool reminder = runtime.reminder_wake;
   unsigned reminder_page = runtime.model.page;
   runtime.reminder_wake = false;
@@ -688,16 +745,41 @@ static void power_tick_board(void) {
     display_step(&runtime.display, board_ms,
                   runtime.model.clock_valid ? runtime.clock_epoch : 0,
                   runtime.timezone, !runtime.model.charging, power.brightness,
-                  &runtime.model.scene, &runtime.model.page, false, false, power.ota);
+                  &runtime.model.scene, display_page, false, false, power.ota);
     power.asleep = runtime.display.sleeping;
+  }
+  if(album){
+    bool scheduled_off=extended?(runtime.display.reason==2 && !runtime.display.target):runtime.model.dnd;
+    media.album_view_state=album_mode_step(&media.album,board_ms,!runtime.model.charging,scheduled_off,false);
+    if(media.album_view_state==ALBUM_IDLE_OFF && media_album_mode_timeout(&media)){
+      /* Battery idle expiry is a session exit, not just a backlight state.
+       * The inactive status is carried by the next MCU heartbeat to ESP32/HA. */
+      album=false;
+      display_page=&runtime.model.page;
+      power.asleep=runtime.display.sleeping;
+    }else{
+      power.asleep=media.album_view_state!=ALBUM_VISIBLE;
+    }
   }
   unsigned event =
       power_tick(&power, !GPIO_GetBit(GPIOD, 11), !GPIO_GetBit(GPIOD, 13),
                  runtime.model.charging, runtime.model.dnd);
-  unsigned page_tap=media_button(&media,board_ms,front_down,released,
-                                 (event & POWER_PAGE)!=0,power.ota||power.front_long);
-  if (page_tap)
-    screen_event(&runtime.model, page_tap);
+  if(album && !notification){
+    if(event & POWER_WAKE)album_mode_wake(&media.album,board_ms);
+    if(front_down && !power.front_long && !power.wake_only)album_mode_wake(&media.album,board_ms);
+    bool wake_only=released && !(event&POWER_PAGE);
+    unsigned gesture=album_mode_button(&media.album,board_ms,front_down,released,wake_only,power.front_long);
+    if(gesture && media_album_mode_exit(&media,gesture)){
+      album=false;display_page=&runtime.model.page;
+      runtime.model.asleep=false;power.asleep=false;
+      screen_event(&runtime.model,gesture==ALBUM_EXIT_DOUBLE?2:1);
+      reminder=true;reminder_page=runtime.model.page;
+    }
+  }else{
+    unsigned page_tap=media_button(&media,board_ms,front_down,released,
+                                   (event & POWER_PAGE)!=0,power.ota||power.front_long);
+    if(page_tap)screen_event(&runtime.model,page_tap);
+  }
   if (event & POWER_PROVISION)
     factory_provision(&factory);
   if (event & POWER_RESET) {
@@ -736,7 +818,7 @@ static void power_tick_board(void) {
     display_step(&runtime.display, board_ms,
                   runtime.model.clock_valid ? runtime.clock_epoch : 0,
                   runtime.timezone, !runtime.model.charging, power.brightness,
-                  &runtime.model.scene, &runtime.model.page, ((!notification&&!consumed)&&(event & POWER_WAKE)) || reminder,
+                  &runtime.model.scene, display_page, ((!notification&&!consumed)&&(event & POWER_WAKE)) || reminder,
                   activity, power.ota);
     if (reminder) runtime.model.page = reminder_page;
     power.asleep = runtime.display.sleeping;
@@ -745,13 +827,23 @@ static void power_tick_board(void) {
   unsigned target = extended ? runtime.display.target : power.asleep ? 0 : power.brightness;
   unsigned ceiling = extended ? runtime.display.policy.ceiling : 100;
   const media_notice *notice=media_current(&media);
+  if(album){
+    bool scheduled_off=extended?(runtime.display.reason==2 && !runtime.display.target):runtime.model.dnd;
+    media.album_view_state=album_mode_step(&media.album,board_ms,!runtime.model.charging,scheduled_off,false);
+    target=album_mode_brightness(&media.album,media.album_view_state,ceiling);
+    if(!media.album.policy.above_schedule && !media.album.wake_grace && extended &&
+        runtime.display.reason==2 && runtime.display.target<target)target=runtime.display.target;
+    runtime.model.asleep=power.asleep=target==0;
+    if(!notice || media.suspended){board_backlight(target);return;}
+  }else if(media.album.active && power.ota)media.album_view_state=ALBUM_OTA_BLOCKED;
   if(notice&&!media.suspended&&!power.ota){
     runtime.model.asleep=false;
     if(target<notice->brightness)target=notice->brightness;
     board_backlight(power_backlight_target(target,ceiling,false,false));
     return;
   }
-  board_backlight(power_backlight_target(target, ceiling, power.asleep, power.ota));
+  board_backlight(power_display_backlight_target(target, ceiling, extended,
+                                                  power.asleep, power.ota));
 }
 static void resource_service(void *c) {
   (void)c; pump(); board_watchdog_feed();
@@ -766,7 +858,7 @@ void screen_start(void) {
                        fault_latch_check == ~0x52454356u;
   uint32_t old_stage = fault_record[0];
   if ((latched_fault || (SYS->RSTSR & SYS_RSTSR_WDT_Msk)) &&
-      old_stage >= STAGE_EARLY && old_stage <= STAGE_RENDER)
+      old_stage >= STAGE_EARLY && old_stage <= STAGE_OTA_RESET)
     for (unsigned i = 0; i < 11; i++)
       previous_fault[i] = fault_record[i];
   for (unsigned i = 0; i < 11; i++)
@@ -867,6 +959,11 @@ void screen_start(void) {
       .erase=board_resource_erase,.now=resource_now,.service=resource_service,
       .activity=wallpaper_activity,.pixels=wallpaper_cache};
   wallpaper_init(&wallpaper);
+  /* Candidate bank: last MiB is outside current managed font/wallpaper/OTA
+   * intervals. Read-only probe; no write permission or ownership inferred.
+   * Only a valid Sense pack is accepted; otherwise built-in artwork remains. */
+  sense_assets_bind(board_nor_read,NULL,SENSE_NOR_BASE,SENSE_NOR_BYTES);
+  sense_install=(sense_install_state){.read=board_nor_read,.write=board_sense_write};
   stage(STAGE_LVGL);
   lv_init();
   board_lvgl_tick_start();
@@ -933,20 +1030,35 @@ void screen_start(void) {
     uint32_t now = board_ms;
     screen_runtime_tick(&runtime, now);
     if (runtime.air_owned && !board_module_read(NULL)) air_stopped();
-    bool media_busy=maintenance.state||wallpaper.active||font_bank.active;
+    bool media_busy=maintenance_media_blocked(&maintenance)||wallpaper.active||font_bank.active||sense_install_busy();
     media_tick(&media,now,power.asleep||
       (runtime.display.configured?runtime.display.target==0:power.brightness==0),media_busy);
+    /* Dedicated view keeps the ordinary scene intact; old clients still use page six. */
+    static uint32_t album_restore_at;
+    if ((media.album.active || runtime.model.page==5) && media.album_id && media.decoded_id!=media.album_id &&
+        !media.active && !media_busy && (int32_t)(now-album_restore_at)>=0) {
+      media_album_restore(&media);album_restore_at=now+1000;
+    }
     bool stream_visible=false;
     for(unsigned i=0;i<runtime.model.scene.count;i++)
       if(runtime.model.scene.item[i].page==runtime.model.page&&runtime.model.scene.item[i].type==SC_IMAGE)stream_visible=true;
+    if (media.album.active || (runtime.model.page==5 && media.album_id)) stream_visible=false;
     media_board_socket_poll();
     media_source_poll(&media_source,&media,&stream,now,stream_visible,
       board_backlight_percent()&&!runtime.model.asleep&&!media_busy,media_link_state.ready);
     control_check();
-    if (!maintenance.state) {
+    if (!maintenance_media_blocked(&maintenance)) {
+      sense_install_poll(now);
       font_bank_poll(&font_bank);
-      if(!font_bank.active&&!wallpaper.active){resources_start(&screen_font_resources);resources_poll(&screen_font_resources);}
-      wallpaper_poll(&wallpaper);
+      if(!font_bank.active&&!wallpaper.active&&!sense_install_busy()){resources_start(&screen_font_resources);resources_poll(&screen_font_resources);}
+      if(!sense_install_busy())wallpaper_poll(&wallpaper);
+      if(!media_busy&&!media.active&&!font_bank.active&&!wallpaper.active&&
+         !wallpaper.loading&&!wallpaper.reading&&
+         screen_font_resources.state!=RESOURCE_LOADING&&
+         runtime.model.page==0&&!runtime.model.asleep&&board_backlight_percent()&&
+         !media.album.active&&!media_current(&media)){
+        if(sense_assets_poll())lv_obj_invalidate(lv_scr_act());
+      }
       stage(STAGE_RTC_TICK);
       rtc_tick(now);
       factory_tick(&factory, now);
@@ -1034,7 +1146,7 @@ void screen_start(void) {
       if(rendered_font_state!=screen_font_resources.state||rendered_font_crc!=screen_font_resources.crc)screen_ui_font_invalidate();
       rendered_font_state=screen_font_resources.state;rendered_font_crc=screen_font_resources.crc;
       stage(STAGE_RENDER);
-      screen_ui(&runtime.model, now, false);
+      screen_ui_lit(&runtime.model, now, false, board_backlight_percent()!=0 && !maintenance_media_blocked(&maintenance));
     }
     screen_startup_ui(&runtime.model,board_ms);
     lv_timer_handler();

@@ -7,6 +7,16 @@
 #include <string.h>
 int main(void) {
   screen_scene s, decoded;
+  {
+    uint8_t packet[353]={SC_MSG_WEATHER,(uint8_t)((5u<<4)|1u)};
+    scene_put32(packet+6,1800);
+    screen_weather weather={0};
+    assert(weather_receive(&weather,packet,sizeof(packet),100));
+    assert(weather.icon==5&&weather.fields==1&&weather.valid);
+    packet[1]=(uint8_t)((9u<<4)|1u);
+    assert(!weather_receive(&weather,packet,sizeof(packet),100));
+  }
+
   scene_defaults(&s);
   assert(scene_validate(&s));
   uint8_t bytes[SCENE_BYTES];

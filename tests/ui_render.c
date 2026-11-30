@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include "lvgl.h"
 #include "fast_image.h"
+#include "sense_assets.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -91,6 +92,64 @@ static void tvoc_countdown(void) {
  screen_sample_set(&model,MET_TVOC,375,true,122000);model.tvoc_level=1;
  model.tvoc_warmup_seconds_remaining=15;
  assert(screen_ui(&model,122000,false));draw();assert(!find(lv_scr_act(),"00:15"));
+}
+static void fullscreen_photo(void) {
+ screen_init(&model);scene(SC_IMAGE,4,6);
+ model.scene.item[0].image_fit=2;
+ assert(scene_validate(&model.scene));
+ model.scene.item[0].h=5;assert(!scene_validate(&model.scene));
+ model.scene.item[0].h=6;
+ media_init(&media);stream_init(&stream);
+ stream.width=480;stream.height=854;
+ for(unsigned i=0;i<480*854;i++)stream.pixels[i]=lv_color_hex(0xe03020).full;
+ stream.pixel_crc=media_crc32(stream.pixels,480*854*2);
+ assert(screen_ui(&model,120000,false));draw();
+ for(unsigned i=0;i<480*854;i++)assert(frame[i]==lv_color_hex(0xe03020).full);
+ artifact("fullscreen-photo-red");
+ for(unsigned i=0;i<480*854;i++)stream.pixels[i]=lv_color_hex(0x2080e0).full;
+ stream.pixel_crc=media_crc32(stream.pixels,480*854*2);
+ assert(screen_ui(&model,120001,false));draw();
+ for(unsigned i=0;i<480*854;i++)assert(frame[i]==lv_color_hex(0x2080e0).full);
+ artifact("fullscreen-photo-blue");
+ flushed_pixels=0;assert(!screen_ui(&model,120002,false));draw();assert(!flushed_pixels);
+ model.scene.item[0].image_fit=1;
+ assert(screen_ui(&model,120003,false));draw();assert(find(lv_scr_act(),"空气"));
+ stream_init(&stream);
+}
+static void native_album_page(void) {
+ screen_init(&model);scene(SC_VALUE,2,2);
+ model.scene.pages=6;model.scene.page[5].enabled=true;model.page=5;
+ media_init(&media);media.album_id=11;media.decoded_id=11;
+ media.width=480;media.height=854;
+ for(unsigned i=0;i<480*854;i++)media.pixels[i]=lv_color_hex(0x12a060).full;
+ media.pixel_crc=media_crc32(media.pixels,480*854*2);
+ assert(screen_ui(&model,120000,false));draw();
+ for(unsigned i=0;i<480*854;i++)assert(frame[i]==lv_color_hex(0x12a060).full);
+ artifact("native-album-green");
+ media.album_id=12;media.decoded_id=12;
+ for(unsigned i=0;i<480*854;i++)media.pixels[i]=lv_color_hex(0x9040c0).full;
+ media.pixel_crc=media_crc32(media.pixels,480*854*2);
+ assert(screen_ui(&model,120001,false));draw();
+ for(unsigned i=0;i<480*854;i++)assert(frame[i]==lv_color_hex(0x9040c0).full);
+ model.page=0;assert(screen_ui(&model,120002,false));draw();
+ assert(find(lv_scr_act(),"空气"));
+ // Re-enter from another page while the idle policy has dimmed the LCD.
+ model.page=5;model.asleep=true;
+ assert(!screen_ui_lit(&model,120003,false,false));draw();
+ assert(find(lv_scr_act(),"空气")); // 0% backlight: retain existing sleep gate
+ assert(screen_ui_lit(&model,120004,false,true));draw();
+ for(unsigned i=0;i<480*854;i++)assert(frame[i]==lv_color_hex(0x9040c0).full);
+ // Next picture must redraw even while the display remains dimmed.
+ media.album_id=13;media.decoded_id=13;
+ for(unsigned i=0;i<480*854;i++)media.pixels[i]=lv_color_hex(0xe03020).full;
+ media.pixel_crc=media_crc32(media.pixels,480*854*2);
+ assert(screen_ui_lit(&model,120005,false,true));draw();
+ for(unsigned i=0;i<480*854;i++)assert(frame[i]==lv_color_hex(0xe03020).full);
+ artifact("native-album-dimmed");
+ flushed_pixels=0;assert(!screen_ui_lit(&model,120006,false,true));draw();assert(!flushed_pixels);
+ media.album_id=0;assert(screen_ui_lit(&model,120007,false,true));draw();
+ assert(model.asleep);model.asleep=false;
+ media_init(&media);
 }
 static void camera_alignment(void) {
  screen_init(&model);scene(SC_IMAGE,4,6);model.scene.item[0].hide_title=1;
@@ -441,6 +500,109 @@ static void compact_widgets(void) {
  const char *dir=getenv("SCREEN_UI_EVIDENCE");
  if(dir){char path[1024];uint8_t bytes[SCENE_BYTES];assert(scene_encode(&model.scene,bytes));snprintf(path,sizeof(path),"%s/compact-widgets.bin",dir);FILE *f=fopen(path,"wb");assert(f);assert(fwrite(bytes,1,sizeof(bytes),f)==sizeof(bytes));fclose(f);}
 }
+
+static void htc_advance(unsigned ms) {
+ lv_tick_inc(ms);lv_anim_refr_now();draw();
+}
+static void htc_homepage(void) {
+ screen_init(&model);model.page=0;model.clock_valid=true;
+ model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
+ model.weather.valid=true;model.weather.expired=false;model.weather.fields=1;
+ model.weather.temperature=26;model.weather.icon=4;strcpy(model.weather.text,"Moderate rain");
+ screen_sample_set(&model,MET_CO2,680,true,120000);
+ screen_sample_set(&model,MET_TEMP,23.5f,true,120000);
+ screen_sample_set(&model,MET_PM25,8,true,120000);
+ assert(screen_ui(&model,120000,false));draw();artifact("sense-clock-static");
+ assert(find(lv_scr_act(),"CO2")&&find(lv_scr_act(),"温度")&&find(lv_scr_act(),"PM2.5"));
+ assert(!find(lv_scr_act(),"湿度"));assert(lv_anim_count_running()==0);
+ lv_obj_t *date=find(lv_scr_act(),"周五 10-04");assert(date);
+ lv_obj_t *clock=lv_obj_get_parent(date);
+ assert(lv_obj_get_x(date)==12&&lv_obj_get_y(date)==0);
+ lv_obj_t *hour=lv_obj_get_child(clock,0),*minute=lv_obj_get_child(clock,1),*seconds=lv_obj_get_child(clock,2);
+ assert(lv_obj_get_y(hour)==lv_obj_get_y(minute));
+ assert(lv_obj_get_width(hour)==lv_obj_get_width(minute));
+ assert(abs(lv_obj_get_width(seconds)*10-lv_obj_get_width(minute)*3)<=10);
+ assert(lv_obj_get_x(seconds)>lv_obj_get_x(minute)&&lv_obj_get_y(seconds)>lv_obj_get_y(minute));
+ assert(lv_obj_get_y(seconds)+lv_obj_get_height(seconds)<=UI_SENSE_CLOCK_H-24);
+ rain_icon(UI_SENSE_ICON_SIZE);
+ lv_obj_t *c0=lv_obj_get_parent(find(lv_scr_act(),"CO2"));
+ lv_obj_t *c1=lv_obj_get_parent(find(lv_scr_act(),"温度"));
+ lv_obj_t *c2=lv_obj_get_parent(find(lv_scr_act(),"PM2.5"));
+ lv_area_t a0,a1,a2;lv_obj_get_coords(c0,&a0);lv_obj_get_coords(c1,&a1);lv_obj_get_coords(c2,&a2);
+ assert(a0.y1==a1.y1&&a1.y1==a2.y1&&a0.y1==UI_SENSE_SENSOR_TOP);
+ assert(a0.x2<a1.x1&&a1.x2<a2.x1);
+ memcpy(image,frame,sizeof(frame));
+ model.second=27;assert(screen_ui(&model,121000,false));draw();
+ assert(lv_anim_count_running()==1);
+ htc_advance(150);artifact("sense-clock-fold-150ms");
+ assert(memcmp(image,frame,sizeof(frame)));
+ htc_advance(170);artifact("sense-clock-fold-320ms");
+ htc_advance(180);assert(lv_anim_count_running()==0);
+ artifact("sense-clock-fold-complete");
+ model.minute=39;model.second=0;
+ assert(screen_ui(&model,122000,false));draw();
+ assert(lv_anim_count_running()==2);
+ htc_advance(500);assert(lv_anim_count_running()==0);
+ model.hour=10;model.minute=59;model.second=59;
+ assert(screen_ui(&model,123000,false));htc_advance(500);
+ model.hour=11;model.minute=0;model.second=0;
+ assert(screen_ui(&model,124000,false));draw();
+ assert(lv_anim_count_running()==3);
+ htc_advance(250);artifact("sense-clock-hour-rollover");
+ model.asleep=true;screen_ui(&model,124250,false);
+ assert(lv_anim_count_running()==0);
+ model.asleep=false;model.page=1;screen_ui(&model,125000,false);draw();
+ assert(lv_anim_count_running()==0);
+}
+static void sense_asset_icon_render(void) {
+ /* Synthetic opaque red 8x8 fixture; copyrighted graphics are not in CI. */
+ static uint8_t pack[36+8*8*3];
+ memcpy(pack,"IOTSNS01",8);scene_put32(pack+8,sizeof(pack));pack[12]=1;
+ pack[16]=SENSE_ASSET_ICON_12;pack[18]=8;pack[20]=8;
+ scene_put32(pack+24,36);scene_put32(pack+28,8*8*3);
+ for(unsigned i=36;i<sizeof(pack);i+=3){pack[i]=0;pack[i+1]=248;pack[i+2]=255;}
+ scene_put32(pack+32,scene_crc32(pack+36,8*8*3));
+ screen_init(&model);scene(SC_WEATHER,4,1);
+ model.weather.valid=true;model.weather.fields=1;model.weather.temperature=26;model.weather.icon=4;
+ strcpy(model.weather.text,"Moderate rain");
+ assert(sense_assets_mount(pack,sizeof(pack)));
+ assert(screen_ui(&model,130000,false));draw();artifact("sense-weather-sprite");
+ unsigned red=0;for(unsigned i=0;i<SCREEN_WIDTH*SCREEN_HEIGHT;i++)red+=frame[i]==lv_color_hex(0xff0000).full;
+ assert(red>=64);
+ sense_assets_unmount();assert(screen_ui(&model,130000,false));draw();
+}
+static void sense_weather_render(void) {
+ screen_init(&model);model.page=0;model.clock_valid=true;
+ model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
+ model.weather.valid=true;model.weather.fields=1;model.weather.temperature=26;
+ model.weather.icon=4;strcpy(model.weather.text,"Moderate rain");
+ screen_sample_set(&model,MET_CO2,680,true,130000);
+ screen_sample_set(&model,MET_TEMP,23.5f,true,130000);
+ screen_sample_set(&model,MET_PM25,8,true,130000);
+ assert(screen_ui(&model,130000,false));draw();
+ memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-rain");
+ assert(memcmp(image,frame,sizeof(frame)));
+ const unsigned sensor_start=UI_SENSE_SENSOR_TOP*SCREEN_WIDTH;
+ assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+ lv_tick_inc(5000);lv_timer_handler();draw();artifact("sense-weather-wiper");
+ lv_tick_inc(60000);lv_timer_handler();draw();artifact("sense-weather-replay-start");
+ memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-replay-rain");
+ assert(memcmp(image,frame,sizeof(frame)));
+ assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+ model.weather.icon=1;strcpy(model.weather.text,"晴");
+ assert(screen_ui(&model,130500,false));draw();memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(1500);lv_timer_handler();draw();artifact("sense-weather-sun");
+ assert(memcmp(image,frame,sizeof(frame)));
+ model.hour=21;assert(screen_ui(&model,130600,false));draw();
+ htc_advance(500);memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(1200);lv_timer_handler();draw();artifact("sense-weather-night");
+ assert(memcmp(image,frame,sizeof(frame)));
+ assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+ model.weather.expired=true;assert(screen_ui(&model,131000,false));draw();
+ model.page=1;assert(screen_ui(&model,132000,false));draw();
+}
 static void status_icons(void) {
  scene(SC_VALUE,4,6);model.network=true;model.battery_valid=true;model.battery_percent=78;
  assert(screen_ui(&model,120000,false));draw();artifact("status-battery");
@@ -479,8 +641,9 @@ int main(void) {
  lv_disp_draw_buf_init(&buffer,pixels,NULL,SCREEN_WIDTH*16);
  lv_disp_drv_init(&display);display.hor_res=SCREEN_WIDTH;display.ver_res=SCREEN_HEIGHT;
  display.draw_buf=&buffer;display.flush_cb=flush;display.draw_ctx_init=screen_draw_ctx_init;lv_disp_drv_register(&display);
- camera_alignment();tvoc_countdown();screen_init(&model);status_icons();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
+ fullscreen_photo();native_album_page();camera_alignment();tvoc_countdown();screen_init(&model);status_icons();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
  compact_layout();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
+ htc_homepage();sense_weather_render();sense_asset_icon_render();screen_init(&model);model.battery_valid=true;model.battery_percent=78;
  scene(SC_VALUE,2,2);screen_sample_set(&model,MET_CO2,628,true,120000);
  assert(screen_ui(&model,120000,false));draw();inside(card());
  lv_obj_t *value=find(card(),"628"),*title=find(card(),"CO2"),*unit=find(card(),"ppm");

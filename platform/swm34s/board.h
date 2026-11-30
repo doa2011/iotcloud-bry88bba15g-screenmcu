@@ -21,6 +21,8 @@ typedef struct {
 } board_watchdog_state;
 extern board_watchdog_state board_inherited_watchdog;
 void board_watchdog_feed(void);
+bool board_ota_handoff_ready(void);
+void board_ota_restart(void) __attribute__((noreturn));
 bool board_boot_read(void *, uint32_t, void *, size_t);
 void board_early(void);
 uint32_t board_nonce(void *);
@@ -68,5 +70,6 @@ bool board_sht_command(uint16_t);
 bool board_sht_read(uint8_t[6]);
 unsigned board_battery(void);
 
+bool board_sense_write(void *,uint32_t,const void *,size_t);
 bool board_resource_write(void *,uint32_t,const void *,size_t);
 bool board_resource_erase(void *,uint32_t,size_t);

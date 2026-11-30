@@ -87,7 +87,8 @@ bool scene_validate(const screen_scene *s) {
           c->chart > SC_CH_RING || c->series_count > SCENE_SERIES ||
           (c->hours && c->hours != 1 && c->hours != 6 && c->hours != 24) ||
           c->binding2 > SC_BIND_EXTERNAL || c->binding3 > SC_BIND_EXTERNAL ||
-          c->additive > 1 || c->image_source || c->image_fit>1 ||
+          c->additive > 1 || c->image_source || c->image_fit>2 ||
+          (c->image_fit==2 && (c->x || c->y || c->w!=4 || c->h!=6)) ||
           (c->type!=SC_IMAGE&&c->image_fit) || !utf8(c->text, sizeof(c->text), true) ||
           (c->points&&c->points!=32&&c->points!=64&&c->points!=128&&c->points!=256) || c->hide_title > 1 || c->value_mode > SC_VALUE_GRADE ||
           (c->value_mode && c->type != SC_VALUE) ||
@@ -138,10 +139,10 @@ void scene_defaults(screen_scene *s) {
   }
   scene_item items[] = {
       {1, 0, SC_CLOCK, 0, 0, 0, 4, 2, 0, "时钟", "", .text = ""},
-      {2, 0, SC_VALUE, SC_BIND_CO2, 0, 2, 2, 2, 0, "CO2", "ppm", .text = ""},
-      {3, 0, SC_VALUE, SC_BIND_PM25, 2, 2, 2, 2, 0, "PM2.5", "ug/m3", .text = ""},
-      {4, 0, SC_VALUE, SC_BIND_TEMP, 0, 4, 2, 2, 0, "温度", "C", .text = ""},
-      {5, 0, SC_VALUE, SC_BIND_HUM, 2, 4, 2, 2, 0, "湿度", "%", .text = ""},
+      {2, 0, SC_VALUE, SC_BIND_CO2, 0, 3, 4, 1, 0, "CO2", "ppm", .text = ""},
+      {3, 0, SC_VALUE, SC_BIND_PM25, 0, 5, 4, 1, 0, "PM2.5", "ug/m3", .text = ""},
+      {4, 0, SC_VALUE, SC_BIND_TEMP, 0, 4, 4, 1, 0, "温度", "C", .text = ""},
+      {5, 0, SC_WEATHER, 0, 0, 2, 4, 1, 0, "户外天气", "", .text = ""},
       {6, 1, SC_VALUE, SC_BIND_CO2, 0, 0, 2, 2, 0, "CO2", "ppm", .text = ""},
       {7, 1, SC_VALUE, SC_BIND_PM25, 2, 0, 2, 2, 0, "PM2.5", "ug/m3", .text = ""},
       {8, 1, SC_VALUE, SC_BIND_TEMP, 0, 2, 2, 2, 0, "温度", "C", .text = ""},
@@ -158,6 +159,45 @@ void scene_defaults(screen_scene *s) {
     s->item[i].hours = 24; s->item[i].series_count = 1;
   }
 }
+
+static scene_item *scene_item_by_id(screen_scene *s, uint16_t id) {
+  for (unsigned i = 0; i < s->count; i++)
+    if (s->item[i].id == id) return &s->item[i];
+  return NULL;
+}
+static bool legacy_home_item(const scene_item *it, unsigned type,
+                             unsigned binding, unsigned x, unsigned y,
+                             unsigned w, unsigned h, const char *title) {
+  return it && it->page == 0 && it->type == type && it->binding == binding &&
+         it->x == x && it->y == y && it->w == w && it->h == h &&
+         it->source == 0 && !strcmp(it->title, title);
+}
+bool scene_home_migrate(screen_scene *s) {
+  if (!s || s->schema != 3 || !s->pages) return false;
+  unsigned page_zero = 0;
+  for (unsigned i = 0; i < s->count; i++) page_zero += s->item[i].page == 0;
+  if (page_zero != 5 ||
+      !legacy_home_item(scene_item_by_id(s, 1), SC_CLOCK, 0, 0, 0, 4, 2, "时钟") ||
+      !legacy_home_item(scene_item_by_id(s, 2), SC_VALUE, SC_BIND_CO2, 0, 2, 2, 2, "CO2") ||
+      !legacy_home_item(scene_item_by_id(s, 3), SC_VALUE, SC_BIND_PM25, 2, 2, 2, 2, "PM2.5") ||
+      !legacy_home_item(scene_item_by_id(s, 4), SC_VALUE, SC_BIND_TEMP, 0, 4, 2, 2, "温度") ||
+      !legacy_home_item(scene_item_by_id(s, 5), SC_VALUE, SC_BIND_HUM, 2, 4, 2, 2, "湿度"))
+    return false;
+  scene_item *co2=scene_item_by_id(s,2),*pm25=scene_item_by_id(s,3);
+  scene_item *temp=scene_item_by_id(s,4),*weather=scene_item_by_id(s,5);
+  co2->x=0;co2->y=3;co2->w=4;co2->h=1;
+  pm25->x=0;pm25->y=5;pm25->w=4;pm25->h=1;
+  temp->x=0;temp->y=4;temp->w=4;temp->h=1;
+  weather->type=SC_WEATHER;weather->binding=0;
+  weather->x=0;weather->y=2;weather->w=4;weather->h=1;
+  weather->source=weather->chart=weather->binding2=weather->binding3=weather->additive=0;
+  weather->series_count=1;weather->value_mode=weather->hide_title=0;
+  weather->points=0;weather->image_source=weather->image_fit=0;
+  strcpy(weather->title,"户外天气");weather->unit[0]=0;weather->text[0]=0;
+  if (++s->revision == 0) s->revision=1;
+  return scene_validate(s);
+}
+
 size_t scene_wire_size(const screen_scene *s) {
   return s && s->schema == 3 ? SCENE_BYTES : 0;
 }
@@ -188,12 +228,10 @@ bool scene_encode(const screen_scene *s, uint8_t out[SCENE_BYTES]) {
   }
   return true;
 }
-bool scene_decode(screen_scene *s, const uint8_t *in, size_t n) {
-  if (n != SCENE_BYTES || memcmp(in, "SCN3", 4)) return false;
-  /* ESP's UART owner has an 8-KiB stack. Decode atomically on the bounded
-   * heap rather than reserving a complete scene in every command frame. */
-  screen_scene *next = calloc(1, sizeof(*next));
-  if (!next) return false;
+bool scene_decode_candidate(screen_scene *next, const uint8_t *in, size_t n) {
+  if (!next || !in || n != SCENE_BYTES || memcmp(in, "SCN3", 4)) return false;
+  /* Caller owns disposable candidate; no redundant heap or stack copy. */
+  memset(next, 0, sizeof(*next));
   next->schema = 3; next->revision = scene_u32(in + 4);
   next->pages = in[8]; next->count = in[9];
   bool ok = next->pages <= SCENE_PAGES && next->count <= SCENE_ITEMS;
@@ -217,9 +255,17 @@ bool scene_decode(screen_scene *s, const uint8_t *in, size_t n) {
       c->image_source=p[86];c->image_fit=p[87];
     }
   }
-  ok = ok && scene_validate(next);
+  return ok && scene_validate(next);
+}
+/* Live callers retain atomic replacement on failure. */
+bool scene_decode(screen_scene *s, const uint8_t *in, size_t n) {
+  if (!s || !in || n != SCENE_BYTES || memcmp(in, "SCN3", 4)) return false;
+  screen_scene *next = malloc(sizeof(*next));
+  if (!next) return false;
+  bool ok = scene_decode_candidate(next, in, n);
   if (ok) *s = *next;
-  free(next); return ok;
+  free(next);
+  return ok;
 }
 bool scene_receive(scene_transaction *t, screen_scene *s, const uint8_t *p,
                    size_t n) {
