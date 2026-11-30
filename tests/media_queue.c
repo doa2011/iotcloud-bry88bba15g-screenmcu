@@ -1,4 +1,5 @@
 #include "media.h"
+#include "sense_assets.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -37,14 +38,21 @@ int main(void) {
   cmd[0]=MEDIA_ALBUM_CLEAR;media_put32(cmd+1,56);
   assert(media_command(&m,cmd,5)==MEDIA_NOT_FOUND&&m.album_id==55);
   media_put32(cmd+1,55);assert(media_command(&m,cmd,5)==MEDIA_OK&&!m.album_id);
+  m.decoded_id=55;
+  assert(media_sense_cache(&m,true)&&m.decoded_id==0);
+  assert(!media_sense_cache(&m,true));
   assert(push(1,false,false,55)==MEDIA_OK);
   assert(push(1,false,false,55)==MEDIA_OK);assert(push(1,true,false,55)==MEDIA_RANGE);
   media_tick(&m,1,true,false);assert(!m.active);media_tick(&m,100,false,false);assert(m.active==1&&calls==1&&!m.presented);
+  assert(!sense_assets_cache_release(m.pixels)&&!media_sense_cache(&m,true));
+  assert(m.pixels[1]==1&&m.decoded_id==55);
   media_tick(&m,5000,false,false);assert(media_current(&m)->remaining==1000);media_present(&m);
   media_tick(&m,5500,false,false);assert(media_current(&m)->remaining==500);
   media_tick(&m,6000,false,true);assert(media_current(&m)->remaining==500);
   media_tick(&m,20000,false,false);assert(media_current(&m)->remaining==500);
   media_tick(&m,20500,false,false);assert(!m.active&&m.history[0].state==PUSH_TIMEDOUT);
+  assert(media_sense_cache(&m,true)&&m.decoded_id==0);
+  assert(media_sense_cache(&m,false));
   assert(push(1,false,false,55)==MEDIA_OK&&!m.active); /* Completed id is not replayed. */
   assert(push(2,true,true,0)==MEDIA_OK);media_tick(&m,21000,true,false);assert(m.active==2);
   assert(!media_touch(&m));media_present(&m);media_tick(&m,99999,true,false);assert(m.active==2);

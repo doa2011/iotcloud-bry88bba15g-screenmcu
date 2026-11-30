@@ -1047,6 +1047,13 @@ void screen_start(void) {
     media_source_poll(&media_source,&media,&stream,now,stream_visible,
       board_backlight_percent()&&!runtime.model.asleep&&!media_busy,media_link_state.ready);
     control_check();
+    /* Only home weather can borrow the common album/notification RGB arena.
+     * Decode entry also revokes the lease synchronously, including UART
+     * commands handled before the next iteration of this loop. */
+    media_sense_cache(&media,!media_busy&&!maintenance_media_blocked(&maintenance)&&
+      !runtime.model.ota&&runtime.model.page==0&&!runtime.model.asleep&&
+      board_backlight_percent()&&runtime.model.weather.valid&&!runtime.model.weather.expired&&
+      !media.active&&!media.album.active&&!media_current(&media));
     if (!maintenance_media_blocked(&maintenance)) {
       sense_install_poll(now);
       font_bank_poll(&font_bank);

@@ -1339,7 +1339,8 @@ static void sense_weather_invalidate(uint32_t previous,uint32_t current) {
     bool was=sense_sample(&sense_weather_ui.timeline,i,previous,&before)&&before.opacity;
     bool is=sense_sample(&sense_weather_ui.timeline,i,current,&after)&&after.opacity;
     if(!was&&!is)continue;
-    if(track->kind==SENSE_FROST||track->kind==SENSE_LIGHTNING||track->kind==SENSE_WIPER) {
+    /* Scaled soft fog uses a full refresh until LVGL strip equivalence is proven. */
+    if(track->kind==SENSE_MIST||track->kind==SENSE_FROST||track->kind==SENSE_LIGHTNING||track->kind==SENSE_WIPER) {
       screen_invalidate_area(&layer);return;
     }
     if(was&&is&&!sense_pose_changed(&before,&after))continue;

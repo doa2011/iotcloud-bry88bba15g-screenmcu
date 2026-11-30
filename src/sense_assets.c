@@ -12,10 +12,27 @@ static struct {
  uint32_t base,capacity,bytes,end,received;
  unsigned state,count,index,previous,key,used,pending,loaded,decoded;
  uint8_t directory[120*ENTRY];
- uint16_t offsets[120]; /* 0 = missing, 0xffff = rejected, else arena offset+1 */
+ uint32_t offsets[120]; /* 0 = missing, UINT32_MAX = rejected, else offset+1 */
  uint8_t arena[SENSE_CACHE_BYTES];
 } bank;
 _Static_assert(sizeof(bank)<20000u,"Sense loader exceeds SDRAM budget");
+/* The lease lives outside bank so a NOR rebind cannot lose its owner. */
+static uint8_t *shared_arena;
+static size_t shared_bytes;
+static uint8_t *cache_arena(void){return shared_arena?shared_arena:bank.arena;}
+static size_t cache_bytes(void){return shared_arena?shared_bytes:sizeof(bank.arena);}
+static void cache_reset(void){
+ bank.used=bank.pending=bank.loaded=bank.decoded=0;
+ memset(bank.offsets,0,sizeof(bank.offsets));
+}
+bool sense_assets_cache_claim(void *arena,size_t bytes){
+ if(!arena||bytes<SENSE_CACHE_BYTES||bytes>UINT32_MAX-1u||shared_arena)return false;
+ cache_reset();shared_arena=arena;shared_bytes=bytes;++generation;return true;
+}
+bool sense_assets_cache_release(const void *arena){
+ if(!shared_arena||shared_arena!=arena)return false;
+ cache_reset();shared_arena=NULL;shared_bytes=0;++generation;return true;
+}
 static uint16_t u16(const uint8_t *p){return (uint16_t)(p[0]|(uint16_t)p[1]<<8);}
 void sense_assets_unmount(void){pack=NULL;count=0;bank.state=BANK_OFF;++generation;}
 unsigned sense_assets_generation(void){return generation;}
@@ -46,8 +63,7 @@ bool sense_assets_bind(sense_read_fn read,void *context,uint32_t base,uint32_t c
 }
 void sense_assets_select(unsigned key){
  if(bank.state==BANK_OFF||bank.key==key)return;
- bank.key=key;bank.used=bank.pending=bank.loaded=bank.decoded=0;
- memset(bank.offsets,0,sizeof(bank.offsets));
+ bank.key=key;cache_reset();
 }
 static bool read_at(uint32_t at,void *dst,size_t n){
  return at<=bank.capacity&&n<=bank.capacity-at&&n<=SENSE_READ_SLICE&&
@@ -85,7 +101,7 @@ bool sense_assets_poll(void){
  unsigned raw=u16(e+2)*u16(e+4)*3u,codec=u16(e+6);
  unsigned n=len-bank.loaded;if(n>SENSE_READ_SLICE)n=SENSE_READ_SLICE;
  uint8_t compressed[SENSE_READ_SLICE];
- uint8_t *dst=bank.arena+bank.used;
+ uint8_t *dst=cache_arena()+bank.used;
  if(!read_at(at+bank.loaded,codec?compressed:dst+bank.loaded,n))goto reject;
  if(codec){
   for(unsigned j=0;j<n;j+=4){
@@ -99,11 +115,11 @@ bool sense_assets_poll(void){
  bank.loaded+=n;
  if(bank.loaded<len)return false;
  if(bank.decoded!=raw||scene_crc32(dst,raw)!=scene_u32(e+16))goto reject;
- bank.offsets[i]=(uint16_t)(bank.used+1);bank.used+=raw;
+ bank.offsets[i]=bank.used+1;bank.used+=raw;
  bank.pending=bank.loaded=bank.decoded=0;return true;
 reject:
  ++errors;
- bank.offsets[i]=UINT16_MAX;bank.pending=bank.loaded=bank.decoded=0;return false;
+ bank.offsets[i]=UINT32_MAX;bank.pending=bank.loaded=bank.decoded=0;return false;
 }
 static bool bank_get(unsigned id,sense_sprite *out,bool request){
  if(bank.state!=BANK_READY||!id||!out)return false;
@@ -111,9 +127,9 @@ static bool bank_get(unsigned id,sense_sprite *out,bool request){
   const uint8_t *e=bank.directory+i*ENTRY;
   if(u16(e)!=id)continue;
   unsigned off=bank.offsets[i];
-  if(off==UINT16_MAX)return false;
-  if(off){*out=(sense_sprite){bank.arena+off-1,u16(e+2),u16(e+4)};return true;}
-  if(request&&!bank.pending&&(unsigned)u16(e+2)*u16(e+4)*3u<=sizeof(bank.arena)-bank.used)bank.pending=i+1;
+  if(off==UINT32_MAX)return false;
+  if(off){*out=(sense_sprite){cache_arena()+off-1,u16(e+2),u16(e+4)};return true;}
+  if(request&&!bank.pending&&(unsigned)u16(e+2)*u16(e+4)*3u<=cache_bytes()-bank.used)bank.pending=i+1;
   return false;
  }
  return false;
