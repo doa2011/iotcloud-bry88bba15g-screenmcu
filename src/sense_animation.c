@@ -67,23 +67,24 @@ bool sense_sample(const sense_timeline *t,unsigned i,uint32_t now,sense_pose *o)
  *o=(sense_pose){.opacity=255,.scale=256};
  switch(p->kind){
  case SENSE_CLOUD:
-  o->sprite=(uint8_t)(1+rnd(s,9));o->x=(int16_t)(-50+(int)(350*q/1000));o->y=(int16_t)rnd(s+1,100);
+  o->sprite=(uint8_t)(1+rnd(s,9));o->x=(int16_t)(-250+(int)(800*q/1000));o->y=(int16_t)rnd(s+1,115);
   if(at<300)o->opacity=(uint8_t)fade(at,300);
   if(at>dur-1000)o->opacity=(uint8_t)(255-fade(at-(dur-1000),300));
   break;
  case SENSE_RAIN:
-  o->x=(int16_t)(120+rnd(s,260));o->y=(int16_t)(50+250*q/1000);o->opacity=179;break;
+  o->x=(int16_t)((int)rnd(s,550)-20-(int)(45*q/1000));
+  o->y=(int16_t)(-20+(int)(320*q/1000));o->opacity=179;break;
  case SENSE_GLASS:
-  o->sprite=(uint8_t)(1+rnd(s,7));o->x=(int16_t)(120+rnd(s+1,260));
-  {unsigned y=120+rnd(s+2,80);o->y=(int16_t)(y+(300-y)*q/1000);}
+  o->sprite=(uint8_t)(1+rnd(s,7));o->x=(int16_t)rnd(s+1,500);
+  {unsigned y=rnd(s+2,180);o->y=(int16_t)(y+(300-y)*q/1000);}
   o->opacity=(uint8_t)fade(at,300);break;
  case SENSE_RAIN_CLOUD:
-  o->sprite=p->sprite?6:8;o->y=p->sprite?-20:-40;
-  if(at<3500)o->x=(int16_t)(p->sprite?250-(int)(70*at/3500):(int)(60*at/3500));
-  else if(at<32000)o->x=p->sprite?180:60;
-  else o->x=(int16_t)(p->sprite?180-(int)(70*(at-32000)/3500):60+(int)(60*(at-32000)/3500));
+  o->sprite=p->sprite?6:8;o->y=p->sprite?35:10;
+  if(at<3500)o->x=(int16_t)(p->sprite?500-(int)(270*at/3500):-240+(int)(270*at/3500));
+  else if(at<32000)o->x=(int16_t)(p->sprite?230-(int)(90*(at-3500)/28500):30+(int)(90*(at-3500)/28500));
+  else o->x=(int16_t)(p->sprite?140-(int)(400*(at-32000)/3500):120+(int)(400*(at-32000)/3500));
   o->opacity=(uint8_t)(242*fade(at,300)/255);
-  if(at>=33000)o->opacity=(uint8_t)(242*(255-fade(at-33000,500))/255);
+  if(at>=34500)o->opacity=(uint8_t)(242*(255-fade(at-34500,1000))/255);
   break;
  case SENSE_WIPER:
   o->angle=(int16_t)(at<800?170-(int)(340*at/800):-170+(int)(340*(at-800)/800));break;
@@ -94,11 +95,11 @@ bool sense_sample(const sense_timeline *t,unsigned i,uint32_t now,sense_pose *o)
   o->sprite=(uint8_t)(1+rnd(s,3));o->x=p->sprite?270:120;o->y=p->sprite?85:55;break;}
  case SENSE_SNOW:
   o->sprite=(uint8_t)(1+rnd(s,5));o->scale=(uint16_t)(91+rnd(s+1,275));
-  o->x=(int16_t)(120+rnd(s+2,260)+(int)(rnd(s+3,81))-40);
+  o->x=(int16_t)((int)rnd(s+2,500)+(int)rnd(s+3,81)-40);
   /* Small bounded wind sway; deterministic in elapsed time. */
   o->x+=(int16_t)((int)(q<500?q:1000-q)*(int)(rnd(s+4,31))/500-15);
-  o->y=(int16_t)(50+250*q/1000);
-  if(q>=700)o->opacity=(uint8_t)(255-fade(at-dur*7/10,500));
+  o->y=(int16_t)(-12+(int)(310*q/1000));
+  if(q>=940)o->opacity=(uint8_t)(255-fade(at-dur*94/100,dur*6/100));
   break;
  case SENSE_ICICLE:
   o->sprite=(uint8_t)(3-p->sprite);o->x=(int16_t)(102+139*p->sprite);o->y=30;

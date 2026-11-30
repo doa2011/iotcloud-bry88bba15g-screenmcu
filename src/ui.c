@@ -1310,8 +1310,8 @@ static void sense_weather_draw(lv_event_t *e) {
   lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
   int w=lv_area_get_width(&a),h=lv_area_get_height(&a);
   sense_assets_frame(sense_weather_ui.timeline.count);
-  /* Preserve depth order regardless of allocation order: background clouds
-   * and frost, then precipitation, glass, lightning and finally wiper. */
+  /* All weather is in front of the widgets. Preserve internal depth order:
+   * clouds and frost, then precipitation, glass, lightning and wiper. */
   static const uint8_t order[]={SENSE_CLOUD,SENSE_RAIN_CLOUD,SENSE_FROST,SENSE_ICICLE,
      SENSE_SUN_GLOW,SENSE_STAR,SENSE_MIST,SENSE_WIND,
      SENSE_RAIN,SENSE_SNOW,SENSE_GLASS,SENSE_LIGHTNING,SENSE_WIPER};
@@ -1338,6 +1338,9 @@ static void sense_weather_draw(lv_event_t *e) {
       sense_sprite cloud;
       if(sense_assets_get(asset,&cloud))zoom=sense_cloud_zoom(cloud.width,cloud.height,w,order[k]==SENSE_RAIN_CLOUD);
     }
+    /* Lightning flash is a translucent full-screen foreground even when a
+     * licensed bolt sprite is available. */
+    if(order[k]==SENSE_LIGHTNING)sense_rect(ctx,a.x1,a.y1,w,h,0xe6f1ff,alpha/8,0);
     if(asset&&zoom&&sense_sprite_draw(ctx,asset,x,y,alpha,zoom,0))continue;
     switch(order[k]){
     case SENSE_CLOUD:case SENSE_RAIN_CLOUD:
@@ -1359,8 +1362,6 @@ static void sense_weather_draw(lv_event_t *e) {
       sense_line(ctx,pivot_x+dx/3,pivot_y+dy/3,pivot_x+dx,pivot_y+dy,0x627281,220,3);
       break;}
     case SENSE_LIGHTNING:
-      /* Local flash only, never the status rail or sensor cards. */
-      sense_rect(ctx,a.x1,a.y1,w,h,0xe6f1ff,alpha/8,0);
       sense_line(ctx,x,y,x-13,y+31,0xeaf4ff,alpha,3);
       sense_line(ctx,x-13,y+31,x+8,y+25,0xeaf4ff,alpha,3);
       sense_line(ctx,x+8,y+25,x-5,y+59,0xeaf4ff,alpha,3);break;
@@ -1426,8 +1427,8 @@ static void sense_weather_tick(lv_timer_t *timer) {
 static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   if(m->page!=0||m->asleep||m->ota||media.album.active||media_current(&media)||
       !m->weather.valid||m->weather.expired)return sense_weather_stop();
-  /* Restrict the overlay to the intended default home clock/weather rows.
-   * Never cover custom layouts or the three local sensor rows. */
+  /* Full-screen foreground is exclusive to the default Sense home.
+   * Custom layouts, notifications, album, sleep and OTA keep their own surface. */
   bool clock=false,weather=false;
   for(unsigned i=0;i<m->scene.count;i++){
     const scene_item *it=&m->scene.item[i];
@@ -1449,7 +1450,12 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   if(strstr(lower,"thunder")||strstr(lower,"雷"))code=15;
   bool frost=(m->weather.fields&1)&&m->weather.temperature<=-2;
   unsigned key=code|(frost?256u:0);
-  if(sense_weather_ui.played&&sense_weather_ui.key==key)return false;
+  if(sense_weather_ui.played&&sense_weather_ui.key==key){
+    if(sense_weather_ui.layer&&lv_obj_get_child(root,-1)!=sense_weather_ui.layer){
+      lv_obj_move_foreground(sense_weather_ui.layer);return true;
+    }
+    return false;
+  }
   bool changed=sense_weather_stop();
   sense_weather_ui.key=key;sense_weather_ui.played=true;
   uint32_t start=lv_tick_get();
@@ -1463,9 +1469,11 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   }
   sense_assets_tracks(sense_weather_ui.timeline.count);
   sense_weather_ui.frame=start;
-  sense_weather_ui.layer=box(root,UI_MARGIN,UI_SENSE_WEATHER_TOP,UI_GRID_WIDTH,UI_SENSE_WEATHER_H,0,0);
+  sense_weather_ui.layer=box(root,0,0,SCREEN_WIDTH,SCREEN_HEIGHT,0,0);
   lv_obj_set_style_bg_opa(sense_weather_ui.layer,LV_OPA_TRANSP,0);
   lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_CLICK_FOCUSABLE);
+  lv_obj_move_foreground(sense_weather_ui.layer);
   lv_obj_add_event_cb(sense_weather_ui.layer,sense_weather_draw,LV_EVENT_DRAW_MAIN,NULL);
   sense_weather_ui.timer=lv_timer_create(sense_weather_tick,50,NULL);
   if(!sense_weather_ui.timer){sense_weather_stop();return changed;}

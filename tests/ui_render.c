@@ -590,11 +590,17 @@ static void sense_weather_render(void) {
  screen_sample_set(&model,MET_TEMP,23.5f,true,130000);
  screen_sample_set(&model,MET_PM25,8,true,130000);
  assert(screen_ui(&model,130000,false));draw();
+ lv_obj_t *layer=lv_obj_get_child(lv_scr_act(),-1);
+ assert(layer&&lv_obj_get_x(layer)==0&&lv_obj_get_y(layer)==0);
+ assert(lv_obj_get_width(layer)==SCREEN_WIDTH&&lv_obj_get_height(layer)==SCREEN_HEIGHT);
+ assert(!lv_obj_has_flag(layer,LV_OBJ_FLAG_CLICKABLE));
  memcpy(image,frame,sizeof(frame));
  lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-rain");
  assert(memcmp(image,frame,sizeof(frame)));
- const unsigned sensor_start=UI_SENSE_SENSOR_TOP*SCREEN_WIDTH;
- assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+ const unsigned clock_start=UI_GRID_TOP*SCREEN_WIDTH;
+ assert(memcmp(image+clock_start,frame+clock_start,UI_SENSE_CLOCK_H*SCREEN_WIDTH*sizeof(*frame)));
+ model.second++;assert(screen_ui(&model,130001,false));draw();
+ assert(lv_obj_get_child(lv_scr_act(),-1)==layer);
  for(unsigned i=0;i<6;i++){
   lv_tick_inc(50);lv_timer_handler();draw();
   memcpy(image,frame,sizeof(frame));lv_obj_invalidate(lv_scr_act());draw();
@@ -605,7 +611,7 @@ static void sense_weather_render(void) {
  memcpy(image,frame,sizeof(frame));
  lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-replay-rain");
  assert(memcmp(image,frame,sizeof(frame)));
- assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+
  model.weather.icon=1;strcpy(model.weather.text,"晴");
  assert(screen_ui(&model,130500,false));draw();memcpy(image,frame,sizeof(frame));
  lv_tick_inc(1500);lv_timer_handler();draw();artifact("sense-weather-sun");
@@ -614,7 +620,7 @@ static void sense_weather_render(void) {
  htc_advance(500);memcpy(image,frame,sizeof(frame));
  lv_tick_inc(1200);lv_timer_handler();draw();artifact("sense-weather-night");
  assert(memcmp(image,frame,sizeof(frame)));
- assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+
  model.weather.expired=true;assert(screen_ui(&model,131000,false));draw();
  model.page=1;assert(screen_ui(&model,132000,false));draw();
 }
