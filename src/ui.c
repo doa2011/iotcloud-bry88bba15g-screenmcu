@@ -1476,6 +1476,24 @@ static bool sense_weather_stop(void) {
   sense_assets_tracks(0);
   memset(&sense_weather_ui,0,sizeof(sense_weather_ui));return changed;
 }
+/* Warm the active scene progressively, including delayed lightning/wiper
+ * tracks. Reads remain in the foreground bank poll, never in this timer. */
+static void sense_weather_prefetch(void){
+  unsigned kinds=0;
+  for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
+    unsigned kind=sense_weather_ui.timeline.tracks[i].kind;
+    if(kind<32)kinds|=1u<<kind;
+  }
+  if((kinds&((1u<<SENSE_CLOUD)|(1u<<SENSE_RAIN_CLOUD)))&&
+      sense_assets_prefetch(SENSE_ASSET_CLOUD_1,SENSE_ASSET_CLOUD_9))return;
+  if((kinds&(1u<<SENSE_RAIN))&&sense_assets_prefetch(SENSE_ASSET_RAIN,SENSE_ASSET_RAIN))return;
+  if((kinds&(1u<<SENSE_SNOW))&&sense_assets_prefetch(SENSE_ASSET_SNOW_1,SENSE_ASSET_SNOW_5))return;
+  if((kinds&(1u<<SENSE_GLASS))&&sense_assets_prefetch(SENSE_ASSET_GLASS_1,SENSE_ASSET_GLASS_7))return;
+  if((kinds&(1u<<SENSE_LIGHTNING))&&sense_assets_prefetch(SENSE_ASSET_LIGHTNING_1,SENSE_ASSET_LIGHTNING_3))return;
+  if((kinds&(1u<<SENSE_WIPER))&&sense_assets_prefetch(SENSE_ASSET_WIPER,SENSE_ASSET_WIPER))return;
+  if((kinds&(1u<<SENSE_WIPER))&&sense_assets_prefetch(SENSE_ASSET_STREAKS,SENSE_ASSET_STREAKS))return;
+  if(kinds&(1u<<SENSE_ICICLE))(void)sense_assets_prefetch(SENSE_ASSET_ICICLE_1,SENSE_ASSET_ICICLE_3);
+}
 static void sense_weather_tick(lv_timer_t *timer) {
   uint32_t now=lv_tick_get();
   uint32_t elapsed=now-sense_weather_ui.timeline.start;
@@ -1496,6 +1514,7 @@ static void sense_weather_tick(lv_timer_t *timer) {
     lv_obj_invalidate(sense_weather_ui.layer);
   }
   (void)timer;
+  sense_weather_prefetch();
   uint32_t previous=sense_weather_ui.frame;
   sense_weather_ui.frame=now;
   sense_weather_invalidate(previous,now);

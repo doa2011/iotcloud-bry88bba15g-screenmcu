@@ -64,6 +64,17 @@ def build_pack(entries, compress=False):
 
 # The existing on-device bank is 1 MiB. Keep stable IDs and the v1 codec.
 DEVICE_BANK_BYTES = 0x100000
+SHARED_RGB_BYTES = 480 * 864 * 2
+
+def hd_scene_bytes(entries):
+    """Conservative working sets: cloud variants + one icon + frost + effects."""
+    sizes = {i:len(raw) for i,w,h,raw in entries}
+    cloud = sum(sizes.get(i,0) for i in range(15,24))
+    icon = max((sizes.get(i,0) for i in range(77,121)), default=0)
+    frost = sum(sizes.get(i,0) for i in (29,30,31,32,33))
+    storm = sum(sizes.get(i,0) for i in (*range(39,46),49,50,51,53,54,64))
+    snow = sum(sizes.get(i,0) for i in range(70,75))
+    return cloud + icon + frost + max(storm,snow)
 
 def hd_limit(ident, path):
     # Active rendering assets get priority over historical, unused entries.
@@ -107,8 +118,8 @@ def hd_entries(sources, max_side=480, budget=DEVICE_BANK_BYTES):
         entry, size = candidate(ident, im, side)
         current[ident] = (entry,size)
         cost += size
-    if cost > budget:
-        raise ValueError("HD base profile exceeds NOR bank")
+    if cost > budget or hd_scene_bytes(v[0] for v in current.values()) > SHARED_RGB_BYTES:
+        raise ValueError("HD base profile exceeds NOR bank or shared cache")
     # Round-robin resolution levels avoid spending the whole budget on a
     # single cloud; active assets win ties at each level.
     ordered = sorted(sources, key=lambda item: (hd_priority(item[0]), item[0]))
@@ -121,7 +132,10 @@ def hd_entries(sources, max_side=480, budget=DEVICE_BANK_BYTES):
             entry, new_cost = candidate(ident,im,side)
             if cost-old_cost+new_cost <= budget:
                 current[ident] = (entry,new_cost)
-                cost += new_cost-old_cost
+                if hd_scene_bytes(v[0] for v in current.values()) <= SHARED_RGB_BYTES:
+                    cost += new_cost-old_cost
+                else:
+                    current[ident] = (old,old_cost)
     return [current[ident][0] for ident,_,_ in sources]
 
 def main():
@@ -172,6 +186,9 @@ def main():
     if (args.device_small or args.device_hd) and len(pack) > DEVICE_BANK_BYTES:
         raise ValueError("device pack exceeds candidate NOR bank")
     manifest['pack_bytes'] = len(pack)
+    if args.device_hd:
+        manifest['max_scene_decoded_bytes'] = hd_scene_bytes(entries)
+        manifest['shared_rgb_bytes'] = SHARED_RGB_BYTES
     manifest['compression'] = 'optional-rle' if args.compress or args.device_hd else 'raw'
     (args.output / "sense.pack").write_bytes(pack)
     (args.output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")

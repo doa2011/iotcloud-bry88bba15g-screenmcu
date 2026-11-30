@@ -134,6 +134,16 @@ static bool bank_get(unsigned id,sense_sprite *out,bool request){
  }
  return false;
 }
+bool sense_assets_prefetch(unsigned first,unsigned last){
+ if(!shared_arena||pack||bank.state!=BANK_READY||!first||last>120||first>last)return false;
+ if(bank.pending)return true;
+ for(unsigned id=first;id<=last;id++){
+  sense_sprite sprite;
+  (void)bank_get(id,&sprite,true);
+  if(bank.pending)return true;
+ }
+ return false;
+}
 static bool asset_get(unsigned id,sense_sprite *out,bool request){
  if(!pack)return bank_get(id,out,request);
  if(!pack||!out||!id)return false;

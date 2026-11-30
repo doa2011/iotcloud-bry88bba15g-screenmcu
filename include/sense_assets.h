@@ -30,6 +30,9 @@ bool sense_assets_cache_release(const void *arena);
 bool sense_assets_bind(sense_read_fn,void *,uint32_t base,uint32_t capacity);
 void sense_assets_select(unsigned key);
 bool sense_assets_poll(void);
+/* Queue one missing sprite from a scene range while shared cache is leased.
+ * Never read NOR here; true means a load is already pending or newly queued. */
+bool sense_assets_prefetch(unsigned first,unsigned last);
 enum {
  SENSE_ASSET_CLOUD_1=15,
  SENSE_ASSET_GLASS_1=39,
