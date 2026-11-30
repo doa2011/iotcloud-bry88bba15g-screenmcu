@@ -443,11 +443,11 @@ static void clock_home_reset(void) {
   memset(&clock_home,0,sizeof(clock_home));
 }
 static void clock_panel_create(clock_flip_panel *p,lv_obj_t *parent,int x,int y,
-                               int w,int h,const char *value,const lv_font_t *font) {
+                               int w,int h,const char *value,const lv_font_t *font,
+                               unsigned zoom) {
   p->w=w;p->h=h;p->font=font;
   unsigned slot=(unsigned)(p-clock_home.panel);
   p->old_mask=flip_masks[slot][0];p->new_mask=flip_masks[slot][1];p->pixels=flip_pixels[slot];
-  unsigned zoom=344;
   p->surface=box(parent,x,y,w*zoom/256,h*zoom/256,0x17191d,8);
   p->descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=(unsigned)w,.h=(unsigned)h},
     .data_size=(unsigned)w*h*2u,.data=(const uint8_t *)p->pixels};
@@ -480,8 +480,8 @@ static void clock_date_text(const screen_model *m,char *b,size_t n) {
   if(english) {
     static const char *months[]={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
     static const char *week[]={"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
-    snprintf(b,n,"%s %u · %s",months[month-1],day,week[(m->local_day+4)%7]);
-  } else snprintf(b,n,"%u月%u日 · 周%s",month,day,days[(m->local_day+4)%7]);
+    snprintf(b,n,"%s %02u-%02u",week[(m->local_day+4)%7],month,day);
+  } else snprintf(b,n,"周%s %02u-%02u",days[(m->local_day+4)%7],month,day);
 }
 static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h) {
   char hh[3],mm[3],ss[3],date[64];
@@ -492,12 +492,18 @@ static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h) {
   } else {strcpy(hh,"--");strcpy(mm,"--");strcpy(ss,"--");}
   if(clock_home.card!=c) {
     clock_home_reset();clock_home.card=c;
-    const int tile=FLIP_W*344/256,gap=12,total=3*tile+2*gap,left=(w-total)/2,top=50;
-    clock_panel_create(&clock_home.panel[0],c,left,top,FLIP_W,FLIP_H,hh,&clock72);
-    clock_panel_create(&clock_home.panel[1],c,left+tile+gap,top,FLIP_W,FLIP_H,mm,&clock72);
-    clock_panel_create(&clock_home.panel[2],c,left+2*(tile+gap),top,FLIP_W,FLIP_H,ss,&clock72);
-    clock_home.date=label(c,0,0,w,40,"",&zh32,wc(3));
-    lv_obj_set_style_text_align(clock_home.date,LV_TEXT_ALIGN_CENTER,0);
+    /* Keep the hour/minute pair centered and dominant. The seconds tile is
+     * exactly 30% scale and overlaps the minute tile's lower-right corner. */
+    const unsigned main_zoom=400,seconds_zoom=120;
+    const int tile=FLIP_W*main_zoom/256,tile_h=FLIP_H*main_zoom/256;
+    const int small=FLIP_W*seconds_zoom/256,small_h=FLIP_H*seconds_zoom/256;
+    const int gap=12,left=(w-(2*tile+gap))/2,top=42;
+    const int minute_x=left+tile+gap;
+    clock_panel_create(&clock_home.panel[0],c,left,top,FLIP_W,FLIP_H,hh,&clock72,main_zoom);
+    clock_panel_create(&clock_home.panel[1],c,minute_x,top,FLIP_W,FLIP_H,mm,&clock72,main_zoom);
+    clock_panel_create(&clock_home.panel[2],c,minute_x+tile-small/3,
+                       top+tile_h-small_h*2/3,FLIP_W,FLIP_H,ss,&clock72,seconds_zoom);
+    clock_home.date=label(c,12,0,220,40,"",&zh32,wc(3));
   }
   bool animate=!m->asleep&&!m->ota&&!media.album.active;
   clock_panel_set(&clock_home.panel[0],hh,animate);
