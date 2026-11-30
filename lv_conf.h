@@ -1,6 +1,8 @@
 #ifndef LV_CONF_H
 #define LV_CONF_H
 #define LV_COLOR_DEPTH 16
+/* Particle animation invalidates several independent regions per frame. */
+#define LV_INV_BUF_SIZE 64
 /* Largest-page rendering and repeated page changes are tested in ui_render. */
 #define LV_MEM_SIZE (128U * 1024U)
 #define LV_TICK_CUSTOM 0
