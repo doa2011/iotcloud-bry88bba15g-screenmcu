@@ -963,7 +963,7 @@ void screen_start(void) {
    * intervals. Read-only probe; no write permission or ownership inferred.
    * Only a valid Sense pack is accepted; otherwise built-in artwork remains. */
   sense_assets_bind(board_nor_read,NULL,SENSE_NOR_BASE,SENSE_NOR_BYTES);
-  sense_install=(sense_install_state){.read=board_nor_read,.write=board_sense_write};
+  sense_install=(sense_install_state){.read=board_nor_read,.write=board_sense_write,.erase=board_sense_erase};
   stage(STAGE_LVGL);
   lv_init();
   board_lvgl_tick_start();

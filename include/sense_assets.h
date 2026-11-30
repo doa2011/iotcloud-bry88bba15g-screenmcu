@@ -87,21 +87,26 @@ enum {
  SENSE_ASSET_ICICLE_3=33
 };
 
-/* First-install-only blank NOR bank. Never erase factory contents.
- * Header magic is committed last. Interrupted writes remain unowned. */
+/* Explicitly claimed Sense bank. Last sector is a durable ownership journal,
+ * never part of payload or normal erase. Header magic is published last. */
 #define SCREEN_MSG_SENSE 0x39u
 #define SCREEN_MSG_SENSE_STATUS 0x3au
 #define SENSE_NOR_BASE 0xf00000u
 #define SENSE_NOR_BYTES 0x100000u
+#define SENSE_NOR_SECTOR 4096u
+#define SENSE_PAYLOAD_BYTES (SENSE_NOR_BYTES-SENSE_NOR_SECTOR)
+#define SENSE_OWNER_ADDR (SENSE_NOR_BASE+SENSE_PAYLOAD_BYTES)
 enum { SENSE_INSTALL_IDLE, SENSE_INSTALL_READY, SENSE_INSTALL_OCCUPIED,
        SENSE_INSTALL_IO, SENSE_INSTALL_TIMEOUT, SENSE_INSTALL_INVALID,
        SENSE_INSTALL_TRANSFER, SENSE_INSTALL_SCAN };
 typedef struct {
  sense_read_fn read;
  bool (*write)(void *,uint32_t,const void *,size_t);
+ bool (*erase)(void *,uint32_t,size_t);
  void *context;
- uint32_t total,received,expected,crc,scanned,deadline;
+ uint32_t total,received,expected,crc,scanned,deadline,erase_until;
  uint8_t header[16],state;
+ bool replacing,erasing;
 } sense_install_state;
 extern sense_install_state sense_install;
 bool sense_install_busy(void);

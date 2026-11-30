@@ -63,7 +63,7 @@ def build_pack(entries, compress=False):
     return struct.pack("<8sIHH", b"IOTSNS01", offset, len(entries), 0) + directory + payload
 
 # The existing on-device bank is 1 MiB. Keep stable IDs and the v1 codec.
-DEVICE_BANK_BYTES = 0x100000
+DEVICE_BANK_BYTES = 0xff000  # last 4 KiB reserved for MCU ownership journal
 SHARED_RGB_BYTES = 480 * 864 * 2 - 244440 - 41472
 
 def hd_scene_bytes(entries):
