@@ -9,6 +9,7 @@
 #include "stream.h"
 #include "sense_animation.h"
 #include "sense_assets.h"
+#include "fast_image.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -1194,6 +1195,71 @@ static bool sense_wiper_sprite(lv_draw_ctx_t *ctx,int x,int y,int length,int ang
   lv_area_t r={x-sprite.width/2,y,x-sprite.width/2+sprite.width-1,y+sprite.height-1};
   lv_draw_img_decoded(ctx,&d,&r,sprite.data,LV_IMG_CF_TRUE_COLOR_ALPHA);return true;
 }
+static bool sense_area_intersects(const lv_area_t *a,const lv_area_t *b) {
+  return a->x1<=b->x2&&a->x2>=b->x1&&a->y1<=b->y2&&a->y2>=b->y1;
+}
+static void sense_weather_track_bounds(const lv_area_t *a,unsigned kind,
+                                       const sense_pose *p,lv_area_t *r) {
+  int w=lv_area_get_width(a),h=lv_area_get_height(a);
+  int x=a->x1+p->x*w/500,y=a->y1+p->y*h/280,bw=32,bh=32;
+  switch(kind) {
+  case SENSE_CLOUD: bw=220;bh=220;break;
+  case SENSE_RAIN_CLOUD: bw=220;bh=220;break;
+  case SENSE_RAIN: x-=8;y-=8;bw=40;bh=44;break;
+  case SENSE_GLASS: x-=12;y-=16;bw=48;bh=48;break;
+  case SENSE_SNOW: x-=28;y-=28;bw=56;bh=56;break;
+  case SENSE_ICICLE: x-=12;y-=8;bw=40;bh=72;break;
+  case SENSE_SUN_GLOW: {
+    int cx=a->x1+w/2,cy=a->y1+UI_SENSE_ICON_SIZE/2+20;
+    x=cx-132;y=cy-132;bw=264;bh=264;break;
+  }
+  case SENSE_STAR: x-=8;y-=8;bw=16;bh=16;break;
+  case SENSE_MIST: x-=4;y-=4;bw=w/3+16;bh=28;break;
+  case SENSE_WIND: x-=4;y-=8;bw=w/5+20;bh=24;break;
+  case SENSE_FROST:case SENSE_LIGHTNING:case SENSE_WIPER:
+    *r=*a;return;
+  default: *r=*a;return;
+  }
+  r->x1=x-2;r->y1=y-2;r->x2=x+bw+1;r->y2=y+bh+1;
+  if(r->x1<a->x1)r->x1=a->x1;
+  if(r->y1<a->y1)r->y1=a->y1;
+  if(r->x2>a->x2)r->x2=a->x2;
+  if(r->y2>a->y2)r->y2=a->y2;
+}
+static bool sense_pose_changed(const sense_pose *a,const sense_pose *b) {
+  return a->x!=b->x||a->y!=b->y||a->opacity!=b->opacity||
+         a->scale!=b->scale||a->sprite!=b->sprite||a->angle!=b->angle;
+}
+/* Invalidate only the old/new particle footprints. Flash, frost and wiper
+ * intentionally retain a full-layer refresh because they alter the backdrop. */
+static void sense_weather_invalidate(uint32_t previous,uint32_t current) {
+  if(!sense_weather_ui.layer||lv_obj_has_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN))return;
+  lv_area_t layer;lv_obj_get_coords(sense_weather_ui.layer,&layer);
+  for(unsigned i=0;i<sense_weather_ui.timeline.count;i++) {
+    const sense_track *track=&sense_weather_ui.timeline.tracks[i];
+    sense_pose before={0},after={0};
+    bool was=sense_sample(&sense_weather_ui.timeline,i,previous,&before)&&before.opacity;
+    bool is=sense_sample(&sense_weather_ui.timeline,i,current,&after)&&after.opacity;
+    if(!was&&!is)continue;
+    if(track->kind==SENSE_FROST||track->kind==SENSE_LIGHTNING||track->kind==SENSE_WIPER) {
+      screen_invalidate_area(&layer);return;
+    }
+    if(was&&is&&!sense_pose_changed(&before,&after))continue;
+    lv_area_t dirty={0};
+    if(was)sense_weather_track_bounds(&layer,track->kind,&before,&dirty);
+    if(is) {
+      lv_area_t next;sense_weather_track_bounds(&layer,track->kind,&after,&next);
+      if(!was)dirty=next;
+      else {
+        if(next.x1<dirty.x1)dirty.x1=next.x1;
+        if(next.y1<dirty.y1)dirty.y1=next.y1;
+        if(next.x2>dirty.x2)dirty.x2=next.x2;
+        if(next.y2>dirty.y2)dirty.y2=next.y2;
+      }
+    }
+    if(dirty.x1<=dirty.x2&&dirty.y1<=dirty.y2)screen_invalidate_area(&dirty);
+  }
+}
 static void sense_weather_draw(lv_event_t *e) {
   lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
   lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
@@ -1209,6 +1275,9 @@ static void sense_weather_draw(lv_event_t *e) {
     sense_pose p;
     if(!sense_sample(&sense_weather_ui.timeline,i,sense_weather_ui.frame,&p)||!p.opacity)continue;
     int x=a.x1+p.x*w/500,y=a.y1+p.y*h/280;
+    lv_area_t bounds;
+    sense_weather_track_bounds(&a,order[k],&p,&bounds);
+    if(!sense_area_intersects(&bounds,ctx->clip_area))continue;
     unsigned alpha=p.opacity;
     unsigned asset=0,zoom=256;
     switch(order[k]){
@@ -1302,9 +1371,12 @@ static void sense_weather_tick(lv_timer_t *timer) {
       if(end>sense_weather_ui.end)sense_weather_ui.end=end;
     }
     lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_invalidate(sense_weather_ui.layer);
   }
   (void)timer;
-  sense_weather_ui.frame=now;lv_obj_invalidate(sense_weather_ui.layer);
+  uint32_t previous=sense_weather_ui.frame;
+  sense_weather_ui.frame=now;
+  sense_weather_invalidate(previous,now);
 }
 static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   if(m->page!=0||m->asleep||m->ota||media.album.active||media_current(&media)||
