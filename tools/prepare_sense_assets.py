@@ -64,7 +64,7 @@ def build_pack(entries, compress=False):
 
 # The existing on-device bank is 1 MiB. Keep stable IDs and the v1 codec.
 DEVICE_BANK_BYTES = 0x100000
-SHARED_RGB_BYTES = 480 * 864 * 2
+SHARED_RGB_BYTES = 480 * 864 * 2 - 244440 - 41472
 
 def hd_scene_bytes(entries):
     """Conservative working sets: cloud variants + one icon + frost + effects."""

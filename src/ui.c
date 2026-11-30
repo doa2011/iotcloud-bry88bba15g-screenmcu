@@ -353,26 +353,26 @@ static const lv_font_t *fit_font(const char *s,unsigned target,bool numeric,int 
     target-=4;
   }
 }
-/* Native-resolution flip tiles. The two main tiles and the small seconds
- * tile retain their own masks/pixels; weather owns the separate shared RGB
- * arena. No pointers into the media decoder are retained by the clock. */
+/* Native tiles live in the reserved tail of the shared media arena.
+ * A compact fallback remains usable when the JPEG owner needs that arena. */
 #define FLIP_W 195
 #define FLIP_H 150
 #define FLIP_SECOND_W 58
 #define FLIP_SECOND_H 45
-#define FLIP_MASK_BYTES(n) (n)
 #define FLIP_PIXELS (FLIP_W*FLIP_H)
 #define FLIP_SECOND_PIXELS (FLIP_SECOND_W*FLIP_SECOND_H)
-static uint8_t flip_masks[2][2][FLIP_PIXELS],flip_second_masks[2][FLIP_SECOND_PIXELS];
-static lv_color_t flip_pixels[2][FLIP_PIXELS],flip_second_pixels[FLIP_SECOND_PIXELS];
-_Static_assert(sizeof(flip_masks)+sizeof(flip_pixels)+sizeof(flip_second_masks)+sizeof(flip_second_pixels)<=245000u,"HD flip tile budget");
+#define FLIP_SMALL_PIXELS (104u*80u)
+#define FLIP_MASK_SMALL(n) (((n)+3u)/4u)
+static uint8_t flip_masks[2][2][FLIP_MASK_SMALL(FLIP_SMALL_PIXELS)],flip_second_masks[2][FLIP_MASK_SMALL(FLIP_SECOND_PIXELS)];
+static lv_color_t flip_pixels[2][FLIP_SMALL_PIXELS],flip_second_pixels[FLIP_SECOND_PIXELS];
+_Static_assert(4u*(2u*FLIP_PIXELS+FLIP_SECOND_PIXELS)==SENSE_HD_CLOCK_BYTES,"HD clock workspace");
 typedef struct {
   lv_obj_t *surface,*image;
   const lv_font_t *font;
   lv_img_dsc_t descriptor;
   int w,h;
   char current[3],next[3];
-  bool active;
+  bool active,native;
   uint8_t *old_mask,*new_mask;
   lv_color_t *pixels;
 } clock_flip_panel;
@@ -381,8 +381,9 @@ typedef struct {
   clock_flip_panel panel[3];
 } clock_home_state;
 static clock_home_state clock_home;
+static size_t clock_mask_bytes(const clock_flip_panel *p){size_t n=(size_t)p->w*p->h;return p->native?n:FLIP_MASK_SMALL(n);}
 static void clock_mask(clock_flip_panel *p,const char *v,uint8_t *mask) {
-  memset(mask,0,FLIP_MASK_BYTES((size_t)p->w*p->h));
+  memset(mask,0,clock_mask_bytes(p));
   /* Render the existing 144px glyphs into final panel pixels with sampled
    * coverage. The reference canvas is twice the old 104x80 raster. */
   const int rw=208,rh=160;
@@ -403,7 +404,10 @@ static void clock_mask(clock_flip_panel *p,const char *v,uint8_t *mask) {
       int top=(rh-p->font->line_height)/2+p->font->line_height-p->font->base_line-g->box_h-g->ofs_y;
       int x0=left*p->w/rw-1,x1=(left+g->box_w)*p->w/rw+1;
       int y0=top*p->h/rh-1,y1=(top+g->box_h)*p->h/rh+1;
-      if(x0<0)x0=0;if(y0<0)y0=0;if(x1>=p->w)x1=p->w-1;if(y1>=p->h)y1=p->h-1;
+      if(x0<0)x0=0;
+      if(y0<0)y0=0;
+      if(x1>=p->w)x1=p->w-1;
+      if(y1>=p->h)y1=p->h-1;
       unsigned max=(1u<<bpp)-1;
       for(int dy=y0;dy<=y1;dy++)for(int dx=x0;dx<=x1;dx++){
         unsigned sum=0;
@@ -416,7 +420,9 @@ static void clock_mask(clock_flip_panel *p,const char *v,uint8_t *mask) {
         }
         unsigned coverage=(sum*255u+divisor*max/2u)/(divisor*max);
         unsigned pos=(unsigned)(dy*p->w+dx);
-        if(coverage>mask[pos])mask[pos]=(uint8_t)coverage;
+        if(p->native){if(coverage>mask[pos])mask[pos]=(uint8_t)coverage;}
+        else {unsigned shift=(3u-pos%4u)*2u,level=(coverage*3u+127u)/255u;
+          if(level>((mask[pos/4u]>>shift)&3u))mask[pos/4u]=(uint8_t)((mask[pos/4u]&~(3u<<shift))|(level<<shift));}
       }
     }
     x+=g->adv_w-4;
@@ -444,7 +450,7 @@ static void clock_paint(clock_flip_panel *p,uint32_t elapsed) {
     if(flap){shade=shade*(255-pose.shade)/255;fg=fg*(255-pose.shade/2)/255;}
     for(int x=0;x<p->w;x++){
       unsigned pos=(unsigned)(src_y*p->w+x);
-      unsigned a=mask[pos];
+      unsigned a=p->native?mask[pos]:((mask[pos/4u]>>((3u-pos%4u)*2u))&3u)*85u;
       unsigned v=(shade*(255-a)+fg*a+127)/255;
       if(y==half-1||y==half)v=8;
       if(y==half+1)v=43;
@@ -463,7 +469,7 @@ static void clock_flip_exec(void *var,int32_t phase) {
   clock_paint(p,(uint32_t)phase);
   if(phase>=500){
     strcpy(p->current,p->next);
-    memcpy(p->old_mask,p->new_mask,FLIP_MASK_BYTES((size_t)p->w*p->h));
+    memcpy(p->old_mask,p->new_mask,clock_mask_bytes(p));
     p->active=false;
   }
 }
@@ -477,12 +483,31 @@ static void clock_home_reset(void) {
   for(unsigned i=0;i<3;i++)lv_anim_del(&clock_home.panel[i],clock_flip_exec);
   memset(&clock_home,0,sizeof(clock_home));
 }
+/* Hide and detach all HD raster readers synchronously before a decoder
+ * writes the arena. Next generation change rebuilds the normal clock. */
+static void clock_lease_lost(void){
+  for(unsigned i=0;i<3;i++){
+    clock_flip_panel *p=&clock_home.panel[i];
+    if(!p->native||!p->image)continue;
+    lv_anim_del(p,clock_flip_exec);p->active=false;
+    lv_img_cache_invalidate_src(&p->descriptor);
+    lv_obj_add_flag(p->image,LV_OBJ_FLAG_HIDDEN);
+    p->image=NULL;
+  }
+}
 static void clock_panel_create(clock_flip_panel *p,lv_obj_t *parent,int x,int y,
                                int w,int h,const char *value,const lv_font_t *font,
                                unsigned zoom) {
   p->w=w;p->h=h;p->font=font;
   unsigned slot=(unsigned)(p-clock_home.panel);
-  if(slot==2){p->old_mask=flip_second_masks[0];p->new_mask=flip_second_masks[1];p->pixels=flip_second_pixels;}
+  uint8_t *work=sense_assets_hd_workspace();
+  p->native=work!=NULL;
+  if(work){
+    size_t n=slot==2?FLIP_SECOND_PIXELS:FLIP_PIXELS;
+    work+=slot*4u*FLIP_PIXELS;
+    p->old_mask=work;p->new_mask=work+n;p->pixels=(lv_color_t *)(work+2u*n);
+    sense_assets_set_release_hook(clock_lease_lost);
+  }else if(slot==2){p->old_mask=flip_second_masks[0];p->new_mask=flip_second_masks[1];p->pixels=flip_second_pixels;}
   else {p->old_mask=flip_masks[slot][0];p->new_mask=flip_masks[slot][1];p->pixels=flip_pixels[slot];}
   p->surface=box(parent,x,y,w*zoom/256,h*zoom/256,0x17191d,8);
   p->descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=(unsigned)w,.h=(unsigned)h},
@@ -492,7 +517,7 @@ static void clock_panel_create(clock_flip_panel *p,lv_obj_t *parent,int x,int y,
   lv_img_set_zoom(p->image,zoom);lv_img_set_antialias(p->image,true);
   strcpy(p->current,value);strcpy(p->next,value);
   clock_mask(p,value,p->new_mask);
-  memcpy(p->old_mask,p->new_mask,FLIP_MASK_BYTES((size_t)w*h));
+  memcpy(p->old_mask,p->new_mask,clock_mask_bytes(p));
   clock_paint(p,500);
 }
 static void clock_panel_set(clock_flip_panel *p,const char *value,bool animate) {
@@ -532,8 +557,11 @@ static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h,bool
     const int small=top_date?FLIP_SECOND_W:48,small_h=top_date?FLIP_SECOND_H:37;
     const int gap=12,left=(w-(2*tile+gap))/2,top=top_date?(h-tile_h)/2:42;
     const int minute_x=left+tile+gap;
-    clock_panel_create(&clock_home.panel[0],c,left,top,tile,tile_h,hh,&clock_font,256);
-    clock_panel_create(&clock_home.panel[1],c,minute_x,top,tile,tile_h,mm,&clock_font,256);
+    bool hd=sense_assets_hd_workspace()!=NULL;
+    int rw=hd?tile:104,rh=hd?tile_h:80;
+    unsigned zoom=hd?256u:top_date?480u:400u;
+    clock_panel_create(&clock_home.panel[0],c,left,top,rw,rh,hh,&clock_font,zoom);
+    clock_panel_create(&clock_home.panel[1],c,minute_x,top,rw,rh,mm,&clock_font,zoom);
     clock_panel_create(&clock_home.panel[2],c,minute_x+tile-small,
                        top+tile_h-small_h,small,small_h,ss,&clock_font,256);
     if(!top_date)clock_home.date=label(c,12,0,220,40,"",&zh32,wc(3));
@@ -1182,46 +1210,46 @@ static void sense_line(lv_draw_ctx_t *ctx,int x,int y,int xx,int yy,
   d.width=width;d.round_start=d.round_end=1;
   lv_point_t a={x,y},b={xx,yy};lv_draw_line(ctx,&d,&a,&b);
 }
-/* Higher-resolution reusable haze/halo, preserving physical dimensions.
- * Fixed SDRAM buffers; no storage IO in the draw path. */
-#define SENSE_HAZE_W 96
-#define SENSE_HAZE_H 48
-#define SENSE_HALO_W 96
-static uint8_t sense_haze[SENSE_HAZE_W*SENSE_HAZE_H*3];
-static uint8_t sense_halo[SENSE_HALO_W*SENSE_HALO_W*3];
-static bool sense_soft_ready;
-static void sense_soft_init(void){
-  if(sense_soft_ready)return;
-  for(int y=0;y<SENSE_HAZE_H;y++)for(int x=0;x<SENSE_HAZE_W;x++){
-    int dx=2*x+1-SENSE_HAZE_W,dy=2*y+1-SENSE_HAZE_H;
-    int edge=256-dx*dx*256/(SENSE_HAZE_W*SENSE_HAZE_W)
-                -dy*dy*256/(SENSE_HAZE_H*SENSE_HAZE_H);
+/* HD soft textures share the reserved renderer tail; low-memory fallback
+ * stays resident. No retained pointers or NOR reads in the draw path. */
+static uint8_t haze_small[32*16*3],halo_small[24*24*3];
+static unsigned soft_generation;
+static bool soft_ready,soft_hd;
+static void soft_generate(uint8_t *data,int w,int h,bool halo){
+  for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+    int dx=2*x+1-w,dy=2*y+1-h;
+    int edge=256-dx*dx*256/(w*w)-dy*dy*256/(h*h);
     if(edge<0)edge=0;
-    /* Smooth elliptical falloff, with low-frequency wisps. */
     unsigned a=(unsigned)(edge*edge/256);
-    a=a*(unsigned)(190+((x*13+y*7+(x*y)%17)%41))/256;
-    unsigned i=(unsigned)(y*SENSE_HAZE_W+x)*3;
-    sense_haze[i]=255;sense_haze[i+1]=255;sense_haze[i+2]=(uint8_t)a;
+    if(halo){
+      int r2=(dx*dx+dy*dy)*576/(w*w);
+      int v=180-r2*180/576;
+      if(v<0)v=0;
+      if(r2<180)v=v*r2/180;
+      a=(unsigned)v;
+    }else a=a*(unsigned)(190+((x*13+y*7+(x*y)%17)%41))/256;
+    unsigned i=(unsigned)(y*w+x)*3;
+    data[i]=255;data[i+1]=255;data[i+2]=(uint8_t)a;
   }
-  for(int y=0;y<SENSE_HALO_W;y++)for(int x=0;x<SENSE_HALO_W;x++){
-    int dx=2*x+1-SENSE_HALO_W,dy=2*y+1-SENSE_HALO_W;
-    int r2=(dx*dx+dy*dy)*24*24/(SENSE_HALO_W*SENSE_HALO_W);
-    int a=180-r2*180/(SENSE_HALO_W*SENSE_HALO_W);
-    if(a<0)a=0;
-    if(r2<180)a=a*r2/180;
-    unsigned i=(unsigned)(y*SENSE_HALO_W+x)*3;
-    sense_halo[i]=255;sense_halo[i+1]=255;sense_halo[i+2]=(uint8_t)a;
-  }
-  sense_soft_ready=true;
 }
-static void sense_soft_draw(lv_draw_ctx_t *ctx,int x,int y,int w,int h,
-                            const uint8_t *data,unsigned zoom,unsigned color,unsigned alpha){
-  sense_soft_init();
+static void sense_soft_draw(lv_draw_ctx_t *ctx,int x,int y,bool halo,
+                            unsigned target,unsigned color,unsigned alpha){
+  uint8_t *work=sense_assets_hd_workspace();
+  bool hd=work!=NULL;
+  unsigned gen=sense_assets_generation();
+  uint8_t *haze=hd?work+SENSE_HD_CLOCK_BYTES:haze_small;
+  uint8_t *glow=hd?haze+96*48*3:halo_small;
+  int hw=hd?96:32,hh=hd?48:16,gw=hd?96:24;
+  if(!soft_ready||soft_hd!=hd||soft_generation!=gen){
+    soft_generate(haze,hw,hh,false);soft_generate(glow,gw,gw,true);
+    soft_ready=true;soft_hd=hd;soft_generation=gen;
+  }
+  int w=halo?gw:hw,h=halo?gw:hh;
   lv_draw_img_dsc_t d;lv_draw_img_dsc_init(&d);
-  d.opa=(lv_opa_t)alpha;d.zoom=(uint16_t)zoom;d.pivot=(lv_point_t){0,0};
+  d.opa=(lv_opa_t)alpha;d.zoom=(uint16_t)(target*256u/(unsigned)w);d.pivot=(lv_point_t){0,0};
   d.antialias=1;d.recolor=lv_color_hex(color);d.recolor_opa=LV_OPA_COVER;
   lv_area_t r={x,y,x+w-1,y+h-1};
-  sense_decoded_draw(ctx,&d,&r,data);
+  sense_decoded_draw(ctx,&d,&r,halo?glow:haze);
 }
 /* A loaded alternative is preferable to mixing vector clouds with textures.
  * Request the desired sprite asynchronously; reuse any already cached cloud. */
@@ -1234,13 +1262,11 @@ static unsigned sense_cloud_asset(unsigned id,sense_sprite *sprite){
 static int sense_sun_y(const lv_area_t *a){
   return a->y1+UI_SENSE_WEATHER_TOP+12+8+UI_SENSE_ICON_SIZE/2;
 }
-#define SENSE_HALO_ZOOM 768u
 #define SENSE_HALO_SIZE 288
-#define SENSE_MIST_ZOOM 512u
 #define SENSE_MIST_W 192
 #define SENSE_MIST_H 96
 static void sense_cloud_draw(lv_draw_ctx_t *ctx,int x,int y,unsigned alpha,bool dark){
-  sense_soft_draw(ctx,x,y,SENSE_HAZE_W,SENSE_HAZE_H,sense_haze,427,
+  sense_soft_draw(ctx,x,y,false,160,
                  dark?0x708290:0xcadce5,alpha*3/5);
 }
 /* Approximate the original two moving gradient stops with twelve strips.
@@ -1454,13 +1480,13 @@ static void sense_weather_draw(lv_event_t *e) {
     case SENSE_SUN_GLOW:{
       int cx=a.x1+w/2,cy=sense_sun_y(&a);
       sense_soft_draw(ctx,cx-SENSE_HALO_SIZE/2,cy-SENSE_HALO_SIZE/2,
-                      SENSE_HALO_W,SENSE_HALO_W,sense_halo,SENSE_HALO_ZOOM,0xffd575,alpha);
+                      true,SENSE_HALO_SIZE,0xffd575,alpha);
       break;}
     case SENSE_STAR:
       sense_line(ctx,x-3,y,x+3,y,0xffedb3,alpha,2);
       sense_line(ctx,x,y-3,x,y+3,0xffedb3,alpha,2);break;
     case SENSE_MIST:
-      sense_soft_draw(ctx,x,y,SENSE_HAZE_W,SENSE_HAZE_H,sense_haze,SENSE_MIST_ZOOM,
+      sense_soft_draw(ctx,x,y,false,SENSE_MIST_W,
                       0xc8d7dd,alpha);break;
     case SENSE_WIND:
       sense_line(ctx,x,y,x+w/5,y-3,0xc9d8e4,alpha,2);break;

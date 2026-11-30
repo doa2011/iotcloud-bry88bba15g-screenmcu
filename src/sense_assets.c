@@ -19,8 +19,11 @@ _Static_assert(sizeof(bank)<20000u,"Sense loader exceeds SDRAM budget");
 /* The lease lives outside bank so a NOR rebind cannot lose its owner. */
 static uint8_t *shared_arena;
 static size_t shared_bytes;
+static void (*release_hook)(void);
+void sense_assets_set_release_hook(void (*hook)(void)){release_hook=hook;}
+void *sense_assets_hd_workspace(void){return shared_arena&&shared_bytes>=SENSE_HD_RGB_BYTES?shared_arena+shared_bytes-SENSE_HD_WORK_BYTES:NULL;}
 static uint8_t *cache_arena(void){return shared_arena?shared_arena:bank.arena;}
-static size_t cache_bytes(void){return shared_arena?shared_bytes:sizeof(bank.arena);}
+static size_t cache_bytes(void){return shared_arena?shared_bytes-(sense_assets_hd_workspace()?SENSE_HD_WORK_BYTES:0):sizeof(bank.arena);}
 static void cache_reset(void){
  bank.used=bank.pending=bank.loaded=bank.decoded=0;
  memset(bank.offsets,0,sizeof(bank.offsets));
@@ -31,6 +34,7 @@ bool sense_assets_cache_claim(void *arena,size_t bytes){
 }
 bool sense_assets_cache_release(const void *arena){
  if(!shared_arena||shared_arena!=arena)return false;
+ if(release_hook&&sense_assets_hd_workspace())release_hook();
  cache_reset();shared_arena=NULL;shared_bytes=0;++generation;return true;
 }
 static uint16_t u16(const uint8_t *p){return (uint16_t)(p[0]|(uint16_t)p[1]<<8);}

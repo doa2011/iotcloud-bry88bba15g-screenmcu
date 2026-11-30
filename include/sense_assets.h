@@ -23,6 +23,14 @@ void sense_assets_tracks(unsigned tracks);
 typedef bool (*sense_read_fn)(void *,uint32_t,void *,size_t);
 #define SENSE_READ_SLICE 256u
 #define SENSE_CACHE_BYTES 16384u
+#define SENSE_HD_CLOCK_BYTES 244440u
+#define SENSE_HD_SOFT_BYTES 41472u
+#define SENSE_HD_WORK_BYTES (SENSE_HD_CLOCK_BYTES+SENSE_HD_SOFT_BYTES)
+#define SENSE_HD_RGB_BYTES (480u*864u*2u)
+/* Renderer-owned tail of the leased media arena. Revocation hook runs before
+ * media can write it; no LVGL dependency in the cache owner. */
+void *sense_assets_hd_workspace(void);
+void sense_assets_set_release_hook(void (*hook)(void));
 /* Borrow media RGB storage, not compressed JPEG or display scan buffers.
  * Return true only on an ownership transition; revoke before media writes. */
 bool sense_assets_cache_claim(void *arena,size_t bytes);

@@ -1052,7 +1052,7 @@ void screen_start(void) {
      * commands handled before the next iteration of this loop. */
     media_sense_cache(&media,!media_busy&&!maintenance_media_blocked(&maintenance)&&
       !runtime.model.ota&&runtime.model.page==0&&!runtime.model.asleep&&
-      board_backlight_percent()&&runtime.model.weather.valid&&!runtime.model.weather.expired&&
+      board_backlight_percent()&&
       !media.active&&!media.album.active&&!media_current(&media));
     if (!maintenance_media_blocked(&maintenance)) {
       sense_install_poll(now);
@@ -1131,8 +1131,8 @@ void screen_start(void) {
       runtime.model.battery_valid = mv > 0;
       runtime.model.battery_percent = battery_permille(mv) / 10;
     }
-    static uint32_t rendered_media,rendered_stream;
-    if (rendered_media!=media.revision||rendered_stream!=stream.revision||diag_redraw || (int32_t)(now - next_render) >= 0 ||
+    static uint32_t rendered_media,rendered_stream,rendered_sense;
+    if (rendered_sense!=sense_assets_generation()||rendered_media!=media.revision||rendered_stream!=stream.revision||diag_redraw || (int32_t)(now - next_render) >= 0 ||
         rendered_page != runtime.model.page ||
         rendered_asleep != runtime.model.asleep ||
         rendered_layout != runtime.model.scene.revision ||
@@ -1144,7 +1144,7 @@ void screen_start(void) {
         screen_diag_begin(&display_diagnostics,runtime.model.page+1,board_time_us());
       if(diag_redraw){lv_obj_invalidate(lv_scr_act());diag_redraw=false;}
       next_render = now + 1000;
-      rendered_media=media.revision;rendered_stream=stream.revision;
+      rendered_media=media.revision;rendered_stream=stream.revision;rendered_sense=sense_assets_generation();
       rendered_page = runtime.model.page;
       rendered_asleep = runtime.model.asleep;
       rendered_layout = runtime.model.scene.revision;

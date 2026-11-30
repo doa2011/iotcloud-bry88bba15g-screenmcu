@@ -505,6 +505,7 @@ static void htc_advance(unsigned ms) {
  lv_tick_inc(ms);lv_anim_refr_now();draw();
 }
 static void htc_homepage(void) {
+ assert(sense_assets_cache_claim(media.pixels,sizeof(media.pixels)));
  screen_init(&model);model.page=0;model.clock_valid=true;
  model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
  model.weather.valid=true;model.weather.expired=false;model.weather.fields=1;
@@ -565,6 +566,10 @@ static void htc_homepage(void) {
  assert(screen_ui(&model,124000,false));draw();
  assert(lv_anim_count_running()==3);
  htc_advance(250);artifact("sense-clock-hour-rollover");
+ assert(sense_assets_cache_release(media.pixels));
+ assert(lv_anim_count_running()==0);
+ memset(media.pixels,0x5a,sizeof(media.pixels));
+ htc_advance(100);assert(((uint8_t*)media.pixels)[sizeof(media.pixels)-1]==0x5a);
  model.asleep=true;screen_ui(&model,124250,false);
  assert(lv_anim_count_running()==0);
  model.asleep=false;model.page=1;screen_ui(&model,125000,false);draw();
