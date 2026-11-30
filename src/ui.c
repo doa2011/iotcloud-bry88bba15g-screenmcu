@@ -478,7 +478,6 @@ static void clock_date_text(const screen_model *m,char *b,size_t n) {
   unsigned day=doy-(153*mp+2)/5+1,month=mp<10?mp+3:mp-9;
   static const char *days[]={"日","一","二","三","四","五","六"};
   if(english) {
-    static const char *months[]={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
     static const char *week[]={"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
     snprintf(b,n,"%s %02u-%02u",week[(m->local_day+4)%7],month,day);
   } else snprintf(b,n,"周%s %02u-%02u",days[(m->local_day+4)%7],month,day);
