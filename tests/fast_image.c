@@ -80,8 +80,12 @@ int main(void) {
     if(memcmp(reference,frame,sizeof(frame))) {
       fprintf(stderr,"alpha renderer mismatch opacity=%u\n",opacity);
       for(unsigned i=0;i<sizeof(frame)/sizeof(*frame);i++)if(frame[i]!=reference[i]) {
-        fprintf(stderr,"first alpha pixel (%u,%u): %04x != %04x\n",
-                i%480,i/480,frame[i],reference[i]);break;
+        lv_area_t image_area;lv_obj_get_coords(image,&image_area);
+        unsigned sx=i%480-(unsigned)image_area.x1,sy=i/480-(unsigned)image_area.y1;
+        unsigned si=(sy*48u+sx)*3u;
+        fprintf(stderr,"first alpha pixel (%u,%u): %04x != %04x image=(%d,%d)-(%d,%d) src=(%u,%u) bytes=%02x %02x %02x opa=%u\n",
+                i%480,i/480,frame[i],reference[i],image_area.x1,image_area.y1,image_area.x2,image_area.y2,
+                sx,sy,alpha_pixels[si],alpha_pixels[si+1],alpha_pixels[si+2],opacity==0?LV_OPA_COVER:opacity==1?LV_OPA_50:LV_OPA_80);break;
       }
       assert(false);
     }
