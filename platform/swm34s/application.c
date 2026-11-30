@@ -208,7 +208,7 @@ static void line(void *ctx, const char *p, size_t n) {
     if (maintenance_query(&maintenance, board_ms)) {
       guard.held = true;
     } else {
-      static const char busy[] = "screen_ota_error maintenance_busy\\r\\n";
+      static const char busy[] = "screen_ota_error maintenance_busy\r\n";
       board_send(NULL, busy, sizeof(busy) - 1);
     }
     return;
