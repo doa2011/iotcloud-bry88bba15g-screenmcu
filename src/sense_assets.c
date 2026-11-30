@@ -105,7 +105,7 @@ reject:
  ++errors;
  bank.offsets[i]=UINT16_MAX;bank.pending=bank.loaded=bank.decoded=0;return false;
 }
-static bool bank_get(unsigned id,sense_sprite *out){
+static bool bank_get(unsigned id,sense_sprite *out,bool request){
  if(bank.state!=BANK_READY||!id||!out)return false;
  for(unsigned i=0;i<bank.count;i++){
   const uint8_t *e=bank.directory+i*ENTRY;
@@ -113,13 +113,13 @@ static bool bank_get(unsigned id,sense_sprite *out){
   unsigned off=bank.offsets[i];
   if(off==UINT16_MAX)return false;
   if(off){*out=(sense_sprite){bank.arena+off-1,u16(e+2),u16(e+4)};return true;}
-  if(!bank.pending&&(unsigned)u16(e+2)*u16(e+4)*3u<=sizeof(bank.arena)-bank.used)bank.pending=i+1;
+  if(request&&!bank.pending&&(unsigned)u16(e+2)*u16(e+4)*3u<=sizeof(bank.arena)-bank.used)bank.pending=i+1;
   return false;
  }
  return false;
 }
-static bool asset_get(unsigned id,sense_sprite *out){
- if(!pack)return bank_get(id,out);
+static bool asset_get(unsigned id,sense_sprite *out,bool request){
+ if(!pack)return bank_get(id,out,request);
  if(!pack||!out||!id)return false;
  unsigned lo=0,hi=count;
  while(lo<hi){
@@ -133,8 +133,9 @@ static bool asset_get(unsigned id,sense_sprite *out){
 }
 
 bool sense_assets_get(unsigned id,sense_sprite *out){
- bool ok=asset_get(id,out);if(ok)++hits;else ++misses;return ok;
+ bool ok=asset_get(id,out,true);if(ok)++hits;else ++misses;return ok;
 }
+bool sense_assets_peek(unsigned id,sense_sprite *out){return asset_get(id,out,false);}
 void sense_assets_diagnostics(sense_asset_diag *d){
  *d=(sense_asset_diag){pack?BANK_READY:bank.state,pack?count:bank.count,bank.used,hits,misses,errors,draws,tracks};
 }

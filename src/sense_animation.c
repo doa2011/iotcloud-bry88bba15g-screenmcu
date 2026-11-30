@@ -112,7 +112,7 @@ bool sense_sample(const sense_timeline *t,unsigned i,uint32_t now,sense_pose *o)
   o->sprite=p->sprite;o->x=(int16_t)(80+rnd(s,340));o->y=(int16_t)(15+rnd(s+1,125));
   o->opacity=(uint8_t)((q<500?q:1000-q)*230/500);break;
  case SENSE_MIST:
-  o->x=(int16_t)(-120+(int)(500*q/1000));o->y=(int16_t)(75+p->sprite*22);
+  o->x=(int16_t)(-220+(int)(770*q/1000));o->y=(int16_t)(20+p->sprite*51);
   o->opacity=(uint8_t)((q<500?q:1000-q)*90/500);break;
  case SENSE_WIND:
   o->x=(int16_t)(-90+(int)(590*q/1000));o->y=(int16_t)(50+p->sprite*25);

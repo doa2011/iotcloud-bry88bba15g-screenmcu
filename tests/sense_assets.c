@@ -32,9 +32,12 @@ int main(void){
  assert(!sense_assets_get(SENSE_ASSET_RAIN,&s)&&calls==0);
  assert(!sense_assets_poll()&&calls==1);
  assert(sense_assets_poll()&&calls==2);
+ assert(!sense_assets_peek(SENSE_ASSET_RAIN,&s));
+ assert(!sense_assets_poll()&&calls==2);
  assert(!sense_assets_get(SENSE_ASSET_RAIN,&s)&&calls==2);
  assert(sense_assets_poll()&&calls==3);
  assert(sense_assets_get(SENSE_ASSET_RAIN,&s)&&s.data!=pack+36&&s.width==2);
+ assert(sense_assets_peek(SENSE_ASSET_RAIN,&s));
  assert(!memcmp(s.data,pack+36,6)&&calls==3);
  sense_assets_select(42);assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));
  assert(sense_assets_poll()&&sense_assets_get(SENSE_ASSET_RAIN,&s));

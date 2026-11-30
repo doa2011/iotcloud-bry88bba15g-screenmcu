@@ -621,6 +621,12 @@ static void sense_weather_render(void) {
  lv_tick_inc(1200);lv_timer_handler();draw();artifact("sense-weather-night");
  assert(memcmp(image,frame,sizeof(frame)));
 
+ model.weather.icon=6;strcpy(model.weather.text,"雾");model.hour=12;
+ assert(screen_ui(&model,130700,false));htc_advance(500);memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(3500);lv_timer_handler();draw();artifact("sense-weather-soft-mist");
+ assert(memcmp(image,frame,sizeof(frame)));
+ memcpy(image,frame,sizeof(frame));lv_obj_invalidate(lv_scr_act());draw();
+ assert(!memcmp(image,frame,sizeof(frame)));
  model.weather.expired=true;assert(screen_ui(&model,131000,false));draw();
  model.page=1;assert(screen_ui(&model,132000,false));draw();
 }

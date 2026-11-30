@@ -8,6 +8,8 @@ typedef struct {const uint8_t *data;uint16_t width,height;} sense_sprite;
 bool sense_assets_mount(const void *,size_t);
 void sense_assets_unmount(void);
 bool sense_assets_get(unsigned id,sense_sprite *);
+/* Ready-only lookup: no scheduling or changes to diagnostics. */
+bool sense_assets_peek(unsigned id,sense_sprite *);
 unsigned sense_assets_generation(void);
 typedef struct {uint32_t bank,entries,bytes,hits,misses,errors,draws,tracks;} sense_asset_diag;
 void sense_assets_diagnostics(sense_asset_diag *);
