@@ -6,6 +6,9 @@ static unsigned count(const sense_timeline *t,unsigned kind){
 }
 int main(void){
  sense_timeline t;sense_pose p;
+ assert(sense_cloud_zoom(20,10,320,false)==1305);
+ assert(sense_cloud_zoom(20,10,320,true)==1843);
+ assert(sense_cloud_zoom(1,1,320,true)==2048);
  sense_start(&t,3,false,100,5,true);
  assert(t.count==5&&count(&t,SENSE_CLOUD)==5);
  assert(sense_sample(&t,0,100,&p)&&p.opacity==0&&p.x==-50);

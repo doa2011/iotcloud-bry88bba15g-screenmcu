@@ -135,3 +135,12 @@ sense_flip_pose sense_flip(uint32_t elapsed){
  unsigned h=dist*(1500-dist)/500;
  return (sense_flip_pose){(uint16_t)h,(uint8_t)(angle>=500),(uint8_t)((1000-h)*140/1000)};
 }
+
+/* Resource pack uses tiny textures to bound NOR and decoded cache use.
+ * Scale at draw time, not at load time; max 8x, preserve aspect ratio. */
+unsigned sense_cloud_zoom(unsigned width,unsigned height,unsigned area_width,bool dark){
+ unsigned side=width>height?width:height;if(!side)return 256;
+ unsigned target=area_width*(dark?45u:32u)/100u;
+ unsigned z=target*256u/side;
+ return z<256?256:z>2048?2048:z;
+}

@@ -12,6 +12,8 @@
  * Allocate in SDRAM: the 24-hour history exceeds the internal SRAM budget. */
 typedef struct {
   screen_model model;
+  screen_weather sense_real_weather;
+  uint8_t sense_preview;
   display_state display;
   bool reminder_wake;
   screen_caps caps;

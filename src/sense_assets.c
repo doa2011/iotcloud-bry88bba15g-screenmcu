@@ -5,6 +5,7 @@
 #define ENTRY 20u
 static const uint8_t *pack;
 static unsigned count,generation;
+static uint32_t hits,misses,errors,draws,tracks;
 enum { BANK_OFF,BANK_HEADER,BANK_DIRECTORY,BANK_READY,BANK_FAILED };
 static struct {
  sense_read_fn read;void *context;
@@ -52,7 +53,7 @@ static bool read_at(uint32_t at,void *dst,size_t n){
  return at<=bank.capacity&&n<=bank.capacity-at&&n<=SENSE_READ_SLICE&&
         bank.read(bank.context,bank.base+at,dst,n);
 }
-static bool bank_fail(void){bank.state=BANK_FAILED;return false;}
+static bool bank_fail(void){bank.state=BANK_FAILED;++errors;return false;}
 bool sense_assets_poll(void){
  if(bank.state==BANK_HEADER){
   uint8_t h[HEADER];
@@ -101,6 +102,7 @@ bool sense_assets_poll(void){
  bank.offsets[i]=(uint16_t)(bank.used+1);bank.used+=raw;
  bank.pending=bank.loaded=bank.decoded=0;return true;
 reject:
+ ++errors;
  bank.offsets[i]=UINT16_MAX;bank.pending=bank.loaded=bank.decoded=0;return false;
 }
 static bool bank_get(unsigned id,sense_sprite *out){
@@ -116,7 +118,7 @@ static bool bank_get(unsigned id,sense_sprite *out){
  }
  return false;
 }
-bool sense_assets_get(unsigned id,sense_sprite *out){
+static bool asset_get(unsigned id,sense_sprite *out){
  if(!pack)return bank_get(id,out);
  if(!pack||!out||!id)return false;
  unsigned lo=0,hi=count;
@@ -129,6 +131,15 @@ bool sense_assets_get(unsigned id,sense_sprite *out){
  }
  return false;
 }
+
+bool sense_assets_get(unsigned id,sense_sprite *out){
+ bool ok=asset_get(id,out);if(ok)++hits;else ++misses;return ok;
+}
+void sense_assets_diagnostics(sense_asset_diag *d){
+ *d=(sense_asset_diag){pack?BANK_READY:bank.state,pack?count:bank.count,bank.used,hits,misses,errors,draws,tracks};
+}
+void sense_assets_frame(unsigned n){++draws;tracks=n;}
+void sense_assets_tracks(unsigned n){tracks=n;}
 
 sense_install_state sense_install;
 bool sense_install_busy(void){return sense_install.state>=SENSE_INSTALL_TRANSFER;}

@@ -805,6 +805,8 @@ static bool sense_default_home(const screen_model *m){
   return count==5&&mask==31;
 }
 static bool sense_night(const screen_model *m){
+  if(!strcmp(m->weather.provider,"sense-test-day"))return false;
+  if(!strcmp(m->weather.provider,"sense-test-night"))return true;
   /* Temporary local-clock heuristic; provider/location day-night data will
    * replace this once the negotiated weather schema supports it. */
   return m->clock_valid&&(m->hour<6||m->hour>=19);
@@ -1191,6 +1193,7 @@ static void sense_weather_draw(lv_event_t *e) {
   lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
   lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
   int w=lv_area_get_width(&a),h=lv_area_get_height(&a);
+  sense_assets_frame(sense_weather_ui.timeline.count);
   /* Preserve depth order regardless of allocation order: background clouds
    * and frost, then precipitation, glass, lightning and finally wiper. */
   static const uint8_t order[]={SENSE_CLOUD,SENSE_RAIN_CLOUD,SENSE_FROST,SENSE_ICICLE,
@@ -1211,6 +1214,10 @@ static void sense_weather_draw(lv_event_t *e) {
     case SENSE_SNOW:asset=SENSE_ASSET_SNOW_1+p.sprite-1;zoom=p.scale;break;
     case SENSE_ICICLE:asset=SENSE_ASSET_ICICLE_1+p.sprite-1;zoom=p.scale;break;
     default:break;
+    }
+    if(order[k]==SENSE_CLOUD||order[k]==SENSE_RAIN_CLOUD){
+      sense_sprite cloud;
+      if(sense_assets_get(asset,&cloud))zoom=sense_cloud_zoom(cloud.width,cloud.height,w,order[k]==SENSE_RAIN_CLOUD);
     }
     if(asset&&zoom&&sense_sprite_draw(ctx,asset,x,y,alpha,zoom,0))continue;
     switch(order[k]){
@@ -1270,6 +1277,7 @@ static bool sense_weather_stop(void) {
   bool changed=sense_weather_ui.layer!=NULL;
   if(sense_weather_ui.timer)lv_timer_del(sense_weather_ui.timer);
   if(sense_weather_ui.layer)lv_obj_del(sense_weather_ui.layer);
+  sense_assets_tracks(0);
   memset(&sense_weather_ui,0,sizeof(sense_weather_ui));return changed;
 }
 static void sense_weather_tick(lv_timer_t *timer) {
@@ -1331,6 +1339,7 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
     if(p->kind==SENSE_LIGHTNING)end+=17000;
     if(end>sense_weather_ui.end)sense_weather_ui.end=end;
   }
+  sense_assets_tracks(sense_weather_ui.timeline.count);
   sense_weather_ui.frame=start;
   sense_weather_ui.layer=box(root,UI_MARGIN,UI_SENSE_WEATHER_TOP,UI_GRID_WIDTH,UI_SENSE_WEATHER_H,0,0);
   lv_obj_set_style_bg_opa(sense_weather_ui.layer,LV_OPA_TRANSP,0);

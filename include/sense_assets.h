@@ -9,6 +9,10 @@ bool sense_assets_mount(const void *,size_t);
 void sense_assets_unmount(void);
 bool sense_assets_get(unsigned id,sense_sprite *);
 unsigned sense_assets_generation(void);
+typedef struct {uint32_t bank,entries,bytes,hits,misses,errors,draws,tracks;} sense_asset_diag;
+void sense_assets_diagnostics(sense_asset_diag *);
+void sense_assets_frame(unsigned tracks);
+void sense_assets_tracks(unsigned tracks);
 /* Read-only, explicitly bounded storage. No NOR erase/program callback.
  * Each poll reads at most 256 bytes; get() never performs storage I/O.
  * Ready pointers remain valid until select(), bind(), mount() or unmount().

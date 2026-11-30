@@ -49,11 +49,48 @@ static bool page_request(screen_runtime *s,const uint8_t *p,size_t n){
   if(p[2]&&!status){s->model.page=target;s->model.asleep=false;s->reminder_wake=true;}
   screen_runtime_page_report(s,scene_u32(p+4),status);return true;
 }
+/* Version 2 of the Sense transport is read-only diagnostics plus temporary
+ * preview. It does not share the install receipt or write NOR. */
+static void sense_preview_stop(screen_runtime *s){
+ if(s->sense_preview){s->model.weather=s->sense_real_weather;s->sense_preview=0;}
+}
+static bool sense_preview_request(screen_runtime *s,const uint8_t *p,size_t n){
+ if(n!=12||p[1]!=2||p[2]>2||p[3]||!scene_u32(p+4))return false;
+ unsigned mode=scene_u32(p+8),status=0;
+ if((p[2]==1&&(mode<1||mode>8))||(p[2]!=1&&mode))return false;
+ if(p[2]==2)sense_preview_stop(s);
+ if(p[2]==1){
+  if(s->model.ota||font_bank.active||wallpaper.active||sense_install_busy()||
+     media.active||media.album.active||media_current(&media)||s->model.asleep||s->model.page!=0)status=1;
+  else {
+   if(!s->sense_preview)s->sense_real_weather=s->model.weather;
+   static const uint8_t icons[]={0,1,2,3,4,4,5,1,6};
+   static const char *texts[]={"","Clear sky","Partly cloudy","Overcast","Heavy rain","Thunderstorm","Snow","Clear sky","Fog"};
+   screen_weather v={0};v.valid=true;v.at=s->now;v.ttl=60000;v.fields=1;
+   v.icon=icons[mode];v.temperature=mode==6?-1:14;
+   strcpy(v.provider,mode==7?"sense-test-night":"sense-test-day");
+   strcpy(v.location,"动画预览");strcpy(v.text,texts[mode]);
+   s->sense_preview=(uint8_t)mode;s->model.weather=v;
+  }
+ }
+ sense_asset_diag d;sense_assets_diagnostics(&d);
+ uint8_t out[44]={SCREEN_MSG_SENSE_STATUS,2,(uint8_t)status,s->sense_preview};
+ scene_put32(out+4,scene_u32(p+4));
+ uint32_t elapsed=s->now-s->model.weather.at;
+ scene_put32(out+8,s->sense_preview&&elapsed<60000?60000-elapsed:0);
+ scene_put32(out+12,d.bank);scene_put32(out+16,d.entries);scene_put32(out+20,d.bytes);
+ scene_put32(out+24,d.hits);scene_put32(out+28,d.misses);scene_put32(out+32,d.errors);
+ scene_put32(out+36,d.draws);scene_put32(out+40,d.tracks);
+ char reply[160];size_t len=screen_link_encode(reply,sizeof(reply),s->caps.session,++s->tx_sequence,out,sizeof(out));
+ if(len&&s->send)s->send(s->context,reply,len);
+ return true;
+}
 static void receive(void *context, const char *line, size_t length) {
   screen_runtime *s = context;
   if (length == sizeof("+screen_link_reset:1") - 1 &&
       !memcmp(line, "+screen_link_reset:1",
               sizeof("+screen_link_reset:1") - 1)) {
+    sense_preview_stop(s);
     screen_module_restore(&s->module);
     screen_caps_reset(&s->caps);
     s->last_sequence = s->tx_sequence = 0;
@@ -96,12 +133,16 @@ static void receive(void *context, const char *line, size_t length) {
       if(n&&s->send)s->send(s->context,reply,n);
     } else if (used && payload[0] == SCREEN_MSG_SENSE &&
                (s->caps.capabilities & SCREEN_CAP_SENSE_INSTALL)) {
+      if(used>=2&&payload[1]==2){
+        ok=sense_preview_request(s,payload,used);
+      }else{
       uint8_t status[20];
       ok=sense_install_receive(payload,used,s->now,s->model.ota||font_bank.active||
           wallpaper.active||media.active||media.album.active||media_current(&media),status);
       char reply[128];size_t n=ok?screen_link_encode(reply,sizeof(reply),s->caps.session,
                                ++s->tx_sequence,status,sizeof(status)):0;
       if(n&&s->send)s->send(s->context,reply,n);
+      }
     } else if (used && payload[0] == SCREEN_MSG_FONT &&
                (s->caps.capabilities & SCREEN_CAP_FONT_BANK)) {
       uint8_t status[20];
@@ -193,7 +234,7 @@ static void receive(void *context, const char *line, size_t length) {
         }
     } else if (used && payload[0] == SC_MSG_WEATHER &&
                (s->caps.capabilities & SCREEN_CAP_SERVICES))
-      ok = weather_receive(&s->model.weather, payload, used, s->now);
+      ok = weather_receive(s->sense_preview?&s->sense_real_weather:&s->model.weather, payload, used, s->now);
     else if (used && payload[0] == SC_MSG_REMINDER &&
              (s->caps.capabilities & SCREEN_CAP_SERVICES)) {
       ok = reminder_receive(s->model.reminders, payload, used);
@@ -362,6 +403,7 @@ void screen_runtime_tick(screen_runtime *s, uint32_t now) {
   for (unsigned i = 0; i < SCENE_ITEMS; i++)
     if (!scene_data_fresh(&s->model.data[i], now))
       s->model.data[i].expired = true;
+  if(s->sense_preview && ((uint32_t)(now-s->model.weather.at)>=60000u||s->model.ota))sense_preview_stop(s);
   if (s->model.weather.valid &&
       (uint32_t)(now - s->model.weather.at) >= s->model.weather.ttl)
     s->model.weather.expired = true;

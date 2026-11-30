@@ -19,7 +19,10 @@ int main(void){
  scene_put32(pack+32,scene_crc32(pack+36,6));
  assert(sense_assets_mount(pack,sizeof(pack)));
  sense_sprite s;assert(sense_assets_get(SENSE_ASSET_RAIN,&s)&&s.width==2&&s.height==1&&s.data==pack+36);
- assert(!sense_assets_get(0,&s));unsigned g=sense_assets_generation();
+ assert(!sense_assets_get(0,&s));sense_asset_diag diag;sense_assets_diagnostics(&diag);
+ assert(diag.entries==1&&diag.hits==1&&diag.misses==1);
+ sense_assets_frame(3);sense_assets_diagnostics(&diag);assert(diag.draws==1&&diag.tracks==3);
+ unsigned g=sense_assets_generation();
  memcpy(bad,pack,sizeof(bad));bad[40]^=1;assert(!sense_assets_mount(bad,sizeof(bad)));
  assert(!sense_assets_mount(pack,sizeof(pack)-1));assert(sense_assets_generation()==g);
  assert(sense_assets_get(SENSE_ASSET_RAIN,&s));
