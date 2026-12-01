@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Test G3 export impact metadata
+        run: python3 -m unittest tests.test_g3_dev_export
       - uses: actions/checkout@v4
         with:
           repository: lvgl/lvgl
