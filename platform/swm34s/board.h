@@ -71,5 +71,6 @@ bool board_sht_read(uint8_t[6]);
 unsigned board_battery(void);
 
 bool board_sense_write(void *,uint32_t,const void *,size_t);
+bool board_sense_erase(void *,uint32_t,size_t);
 bool board_resource_write(void *,uint32_t,const void *,size_t);
 bool board_resource_erase(void *,uint32_t,size_t);

@@ -23,6 +23,14 @@ void sense_assets_tracks(unsigned tracks);
 typedef bool (*sense_read_fn)(void *,uint32_t,void *,size_t);
 #define SENSE_READ_SLICE 256u
 #define SENSE_CACHE_BYTES 16384u
+#define SENSE_HD_CLOCK_BYTES 244440u
+#define SENSE_HD_SOFT_BYTES 41472u
+#define SENSE_HD_WORK_BYTES (SENSE_HD_CLOCK_BYTES+SENSE_HD_SOFT_BYTES)
+#define SENSE_HD_RGB_BYTES (480u*864u*2u)
+/* Renderer-owned tail of the leased media arena. Revocation hook runs before
+ * media can write it; no LVGL dependency in the cache owner. */
+void *sense_assets_hd_workspace(void);
+void sense_assets_set_release_hook(void (*hook)(void));
 /* Borrow media RGB storage, not compressed JPEG or display scan buffers.
  * Return true only on an ownership transition; revoke before media writes. */
 bool sense_assets_cache_claim(void *arena,size_t bytes);
@@ -30,6 +38,9 @@ bool sense_assets_cache_release(const void *arena);
 bool sense_assets_bind(sense_read_fn,void *,uint32_t base,uint32_t capacity);
 void sense_assets_select(unsigned key);
 bool sense_assets_poll(void);
+/* Queue one missing sprite from a scene range while shared cache is leased.
+ * Never read NOR here; true means a load is already pending or newly queued. */
+bool sense_assets_prefetch(unsigned first,unsigned last);
 enum {
  SENSE_ASSET_CLOUD_1=15,
  SENSE_ASSET_GLASS_1=39,
@@ -76,21 +87,29 @@ enum {
  SENSE_ASSET_ICICLE_3=33
 };
 
-/* First-install-only blank NOR bank. Never erase factory contents.
- * Header magic is committed last. Interrupted writes remain unowned. */
+/* Explicitly claimed Sense bank. Last sector is a durable ownership journal,
+ * never part of payload or normal erase. Header magic is published last. */
 #define SCREEN_MSG_SENSE 0x39u
 #define SCREEN_MSG_SENSE_STATUS 0x3au
 #define SENSE_NOR_BASE 0xf00000u
 #define SENSE_NOR_BYTES 0x100000u
+#define SENSE_NOR_SECTOR 4096u
+#define SENSE_PAYLOAD_BYTES (SENSE_NOR_BYTES-SENSE_NOR_SECTOR)
+#define SENSE_OWNER_ADDR (SENSE_NOR_BASE+SENSE_PAYLOAD_BYTES)
+/* The transfer lease is an inactivity timer, not a total upload duration.
+ * Every successfully written and read-back-verified chunk renews it. */
+#define SENSE_TRANSFER_IDLE_TIMEOUT_MS 60000u
 enum { SENSE_INSTALL_IDLE, SENSE_INSTALL_READY, SENSE_INSTALL_OCCUPIED,
        SENSE_INSTALL_IO, SENSE_INSTALL_TIMEOUT, SENSE_INSTALL_INVALID,
        SENSE_INSTALL_TRANSFER, SENSE_INSTALL_SCAN };
 typedef struct {
  sense_read_fn read;
  bool (*write)(void *,uint32_t,const void *,size_t);
+ bool (*erase)(void *,uint32_t,size_t);
  void *context;
- uint32_t total,received,expected,crc,scanned,deadline;
+ uint32_t total,received,expected,crc,scanned,deadline,erase_until,last_progress_ms;
  uint8_t header[16],state;
+ bool replacing,erasing;
 } sense_install_state;
 extern sense_install_state sense_install;
 bool sense_install_busy(void);

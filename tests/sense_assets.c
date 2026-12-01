@@ -82,6 +82,7 @@ int main(void){
  assert(!sense_assets_cache_claim(shared,sizeof(shared)));
  assert(!sense_assets_poll()&&!sense_assets_poll()&&sense_assets_poll());
  for(unsigned i=0;i<2;i++){
+  assert(sense_assets_prefetch(15+i,15+i));
   assert(!sense_assets_get(15+i,&s));
   for(unsigned j=0;j<300&&!sense_assets_peek(15+i,&s);j++)sense_assets_poll();
   assert(sense_assets_peek(15+i,&s)&&s.data==shared+i*72000);
@@ -93,6 +94,7 @@ int main(void){
  assert(sense_assets_cache_claim(shared,sizeof(shared)));
  assert(!sense_assets_get(15,&s));assert(!sense_assets_poll());
  assert(sense_assets_cache_release(shared));
+ assert(!sense_assets_prefetch(15,16));
  memset(shared,0x5a,sizeof(shared));before=calls;
  assert(!sense_assets_poll()&&calls==before&&shared[0]==0x5a);
  assert(!sense_assets_get(15,&s));assert(!sense_assets_poll()&&calls==before);
