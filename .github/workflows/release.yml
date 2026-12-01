@@ -1,4 +1,4 @@
-name: Publish versioned SWM34S screen MCU release
+name: Publish SWM34S screen MCU firmware to phicomm OTA
 
 on:
   workflow_run:
@@ -11,13 +11,14 @@ on:
       - 'release/screen-*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     name: Build and publish pinned screen MCU release
     if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-22.04
+    environment: signed-ota-production
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,88 +117,19 @@ jobs:
           cat release-assets/manifest.json
           cat release-assets/SHA256SUMS
 
-      - name: Publish immutable GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          source_sha="${{ github.event.workflow_run.head_sha }}"
-          tag="screen-$source_sha"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            is_draft="$(gh release view "$tag" --json isDraft --jq '.isDraft')"
-            test "$is_draft" = false
-            echo "Preserving existing immutable screen release $tag"
-          else
-            gh release create "$tag" \
-              --target "$source_sha" \
-              --title "Screen MCU $source_sha" \
-              --notes "SWM34S screen MCU firmware built from the exact successful CI commit $source_sha with pinned Arm GNU 13.3.Rel1 and official Synwit SDK 2025-08-07. Font and recovery bootstrap assets are carried forward unchanged." \
-              release-assets/screen_firmware.bin \
-              release-assets/screen_recovery.bin \
-              release-assets/screen_zh32.iotfnt \
-              release-assets/manifest.json \
-              release-assets/SHA256SUMS
-          fi
+      - name: Validate OTA publisher
+        run: python3 -m unittest tests.test_publish_ota
 
-      - name: Prepare immutable G3 OTA MCU export metadata
+      - name: Publish directly to phicomm OTA server
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
-          SOURCE_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          SOURCE_RUN_CREATED_AT: ${{ github.event.workflow_run.created_at }}
         run: |
-          mkdir -p g3-dev-assets
-          cp release-assets/screen_firmware.bin release-assets/manifest.json g3-dev-assets/
-          python3 - <<'PY'
-          import hashlib, json, os
-          from pathlib import Path
-          image = Path("g3-dev-assets/screen_firmware.bin").read_bytes()
-          manifest = json.loads(Path("g3-dev-assets/manifest.json").read_text())
-          sha = os.environ["SOURCE_SHA"]
-          assert manifest["source"]["commit"] == sha
-          assert not manifest["source"]["dirty"]
-          assert manifest["target"] == "BRY88BBA15G-screen"
-          assert manifest["installable"] is True and not manifest["recovery_only"]
-          digest = hashlib.sha256(image).hexdigest()
-          assert len(image) == 421888 and manifest["size"] == len(image) and manifest["sha256"] == digest
-          version = manifest["source"]["version"]
-          assert version.endswith("-" + sha[:6])
-          meta = {
-              "schema": 1,
-              "kind": "mcu",
-              "repository": os.environ["GITHUB_REPOSITORY"],
-              "commit": sha,
-              "version": version,
-              "run_id": int(os.environ["SOURCE_RUN_ID"]),
-              "created_at": os.environ["SOURCE_CREATED_AT"],
-              "file": "screen_firmware.bin",
-              "size": len(image),
-              "sha256": digest,
-              "screen_lock": None,
-              "frontend_lock": None
-          }
-          Path("g3-dev-assets/g3-export.json").write_text(json.dumps(meta, indent=2) + "\n")
-          PY
-
-      - name: Publish immutable G3 OTA MCU prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          tag="g3-dev-mcu-$SOURCE_SHA"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "G3 MCU export already exists: $tag"
-          else
-            gh release create "$tag" \
-              --target "$SOURCE_SHA" \
-              --title "G3 Dev MCU $SOURCE_SHA" \
-              --notes "CI-verified BRY88BBA15G screen MCU component. Hardware validation pending; paired with an ESP32 dev build using the same screen-source lock." \
-              --prerelease \
-              g3-dev-assets/screen_firmware.bin \
-              g3-dev-assets/manifest.json \
-              g3-dev-assets/g3-export.json
-            gh release edit "$tag" --draft=false --prerelease --latest=false
-          fi
+          python3 tools/publish_ota.py \
+            --image release-assets/screen_firmware.bin \
+            --manifest release-assets/manifest.json
 
       - uses: actions/upload-artifact@v4
         with:
