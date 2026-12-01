@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Test direct OTA publisher validation
+        run: python3 -m unittest tests.test_publish_ota
       - uses: actions/checkout@v4
         with:
           repository: lvgl/lvgl
