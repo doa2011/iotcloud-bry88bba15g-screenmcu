@@ -27,20 +27,18 @@ def require(test, msg):
         raise ValueError(msg)
 
 
-def select_compare_base(runs, current_run):
-    """Compare against the previous successful build on this same dev branch."""
+def select_compare_base(runs, current_run, exported_shas):
+    """Use the last already-exported successful build on this same dev branch."""
     eligible = [
         item for item in runs
-        if item.get("id") != current_run.get("id")
+        if item.get("head_sha") != current_run.get("head_sha")
+        and item.get("head_sha") in exported_shas
         and item.get("head_branch") == current_run.get("head_branch")
         and item.get("status") == "completed"
         and item.get("conclusion") == "success"
         and item.get("event") in ("push", "workflow_dispatch")
         and (item.get("head_repository") or {}).get("full_name") == current_run.get("head_repository", {}).get("full_name")
     ]
-    same_source = [item for item in eligible if item.get("head_sha") == current_run.get("head_sha")]
-    if same_source:
-        return current_run["head_sha"], True
     eligible.sort(key=lambda item: (item.get("run_number", 0), item.get("id", 0)), reverse=True)
     return (eligible[0]["head_sha"] if eligible else "main"), False
 
@@ -54,14 +52,24 @@ def parse_changed_paths(comparison):
                    if isinstance(item, dict) and isinstance(item.get("filename"), str)}), False
 
 
-def changed_source_paths(repo, workflow, branch, current_run):
+def changed_source_paths(repo, kind, workflow, branch, current_run):
     response = json.loads(gh(
         "api", "--method", "GET",
         f"repos/{repo}/actions/workflows/{workflow}/runs",
         "-f", f"branch={branch}", "-f", "per_page=50",
     ))
-    base, already_built = select_compare_base(response.get("workflow_runs", []), current_run)
-    if already_built or base == current_run["head_sha"]:
+    prefix = f"g3-dev-{kind}-"
+    releases = api(f"repos/{repo}/releases?per_page=100")
+    exported_shas = {
+        release["tag_name"][len(prefix):]
+        for release in releases
+        if release.get("tag_name", "").startswith(prefix)
+        and release.get("prerelease") and not release.get("draft")
+    }
+    base, _ = select_compare_base(
+        response.get("workflow_runs", []), current_run, exported_shas
+    )
+    if base == current_run["head_sha"]:
         return [], False, base
     comparison = api(f"repos/{repo}/compare/{base}...{current_run['head_sha']}")
     paths, unknown = parse_changed_paths(comparison)
@@ -190,7 +198,7 @@ def main():
         )
 
         paths, impact_unknown, compare_base = changed_source_paths(
-            repo, workflow, branch, run
+            repo, kind, workflow, branch, run
         )
         meta = {
             "schema": 1,
