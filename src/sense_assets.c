@@ -207,13 +207,23 @@ static bool owner_publish(sense_install_state *s){
 }
 static void start_transfer(sense_install_state *s,uint32_t now){
  sense_assets_unmount();
- s->state=SENSE_INSTALL_TRANSFER;s->deadline=now+30000u;
+ s->state=SENSE_INSTALL_TRANSFER;
+ s->last_progress_ms=now;
 }
 void sense_install_poll(uint32_t now){
  sense_install_state *s=&sense_install;
  if(!sense_install_busy())return;
- if((int32_t)(now-s->deadline)>=0){s->state=SENSE_INSTALL_TIMEOUT;return;}
+ /* Uploads have no wall-clock lifetime. The lease expires only after this
+  * long without a successfully programmed, read-back-verified chunk. This
+  * permits arbitrarily large/slow uploads while acknowledged progress
+  * continues, but still releases abandoned sessions deterministically. */
+ if(s->state==SENSE_INSTALL_TRANSFER){
+  if((uint32_t)(now-s->last_progress_ms)>=SENSE_TRANSFER_IDLE_TIMEOUT_MS)
+   s->state=SENSE_INSTALL_TIMEOUT;
+  return;
+ }
  if(s->state!=SENSE_INSTALL_SCAN)return;
+ if((int32_t)(now-s->deadline)>=0){s->state=SENSE_INSTALL_TIMEOUT;return;}
  uint8_t check[256];
  if(s->erasing){
   if(s->scanned==SENSE_PAYLOAD_BYTES){start_transfer(s,now);return;}
@@ -277,7 +287,8 @@ bool sense_install_receive(const uint8_t *p,size_t n,uint32_t now,bool blocked,u
   uint8_t check[512];size_t bytes=n-12;
   if(s->write(s->context,SENSE_NOR_BASE+off,p+12,bytes)&&
      s->read(s->context,SENSE_NOR_BASE+off,check,bytes)&&!memcmp(check,p+12,bytes)){
-   s->crc=install_crc(s->crc,check,bytes);s->received+=(uint32_t)bytes;s->deadline=now+30000u;ok=true;
+   s->crc=install_crc(s->crc,check,bytes);s->received+=(uint32_t)bytes;
+   s->last_progress_ms=now;ok=true;
   }else s->state=SENSE_INSTALL_IO;
  }else if(!blocked&&op==3&&n==12&&s->state==SENSE_INSTALL_TRANSFER&&s->received==s->total){
   if(~s->crc==s->expected&&install_directory(s,s->header)){

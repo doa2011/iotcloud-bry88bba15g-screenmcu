@@ -40,6 +40,44 @@ static void commit(void){
  sense_sprite sprite;assert(!sense_assets_get(SENSE_ASSET_ICON_1,&sprite));
  assert(sense_assets_poll()&&sense_assets_get(SENSE_ASSET_ICON_1,&sprite));
 }
+
+static void test_transfer_idle_timeout_is_progress_based(void){
+ const unsigned chunks=10,chunk_bytes=256;
+ const uint32_t total=16u+chunks*chunk_bytes;
+ uint8_t frame[12+chunk_bytes];
+ scene_put32(pack+8,total);
+ memset(nor,255,sizeof(nor));init();begin(false);prepare();
+ assert(sense_install.state==SENSE_INSTALL_TRANSFER);
+ uint32_t now=sense_install.last_progress_ms;
+ memset(frame,0,sizeof(frame));frame[0]=SCREEN_MSG_SENSE;frame[1]=1;frame[2]=2;
+ memset(frame+12,0xa5,chunk_bytes);
+ /* Ten acknowledgements spaced 45 seconds apart exceed the old 30-second
+  * timeout repeatedly. Each confirmed chunk must renew the idle lease. */
+ for(unsigned i=0;i<chunks;i++){
+  now+=45000u;
+  sense_install_poll(now);
+  assert(sense_install.state==SENSE_INSTALL_TRANSFER);
+  scene_put32(frame+4,i+1);
+  scene_put32(frame+8,16u+i*chunk_bytes);
+  assert(sense_install_receive(frame,sizeof(frame),now,false,reply));
+  assert(reply[2]==0&&reply[3]==SENSE_INSTALL_TRANSFER);
+  assert(sense_install.received==16u+(i+1u)*chunk_bytes);
+  assert(sense_install.last_progress_ms==now);
+ }
+ sense_install_poll(now+SENSE_TRANSFER_IDLE_TIMEOUT_MS-1u);
+ assert(sense_install.state==SENSE_INSTALL_TRANSFER);
+ sense_install_poll(now+SENSE_TRANSFER_IDLE_TIMEOUT_MS);
+ assert(sense_install.state==SENSE_INSTALL_TIMEOUT);
+}
+static void test_transfer_idle_timeout_wraparound(void){
+ sense_install.state=SENSE_INSTALL_TRANSFER;
+ sense_install.last_progress_ms=UINT32_MAX-10000u;
+ sense_install_poll(49998u);
+ assert(sense_install.state==SENSE_INSTALL_TRANSFER);
+ sense_install_poll(49999u);
+ assert(sense_install.state==SENSE_INSTALL_TIMEOUT);
+}
+
 int main(void){
  memcpy(pack,"IOTSNS01",8);scene_put32(pack+8,sizeof(pack));pack[12]=1;
  pack[16]=SENSE_ASSET_ICON_1;pack[18]=1;pack[20]=1;
@@ -66,4 +104,6 @@ int main(void){
  memset(nor,255,sizeof(nor));init();unsigned before=erases;
  begin(false);prepare();payload();commit();assert(erases==before);
  sense_assets_unmount();
+ test_transfer_idle_timeout_is_progress_based();
+ test_transfer_idle_timeout_wraparound();
 }
