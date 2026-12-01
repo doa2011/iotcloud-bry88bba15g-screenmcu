@@ -96,6 +96,9 @@ enum {
 #define SENSE_NOR_SECTOR 4096u
 #define SENSE_PAYLOAD_BYTES (SENSE_NOR_BYTES-SENSE_NOR_SECTOR)
 #define SENSE_OWNER_ADDR (SENSE_NOR_BASE+SENSE_PAYLOAD_BYTES)
+/* The transfer lease is an inactivity timer, not a total upload duration.
+ * Every successfully written and read-back-verified chunk renews it. */
+#define SENSE_TRANSFER_IDLE_TIMEOUT_MS 60000u
 enum { SENSE_INSTALL_IDLE, SENSE_INSTALL_READY, SENSE_INSTALL_OCCUPIED,
        SENSE_INSTALL_IO, SENSE_INSTALL_TIMEOUT, SENSE_INSTALL_INVALID,
        SENSE_INSTALL_TRANSFER, SENSE_INSTALL_SCAN };
@@ -104,7 +107,7 @@ typedef struct {
  bool (*write)(void *,uint32_t,const void *,size_t);
  bool (*erase)(void *,uint32_t,size_t);
  void *context;
- uint32_t total,received,expected,crc,scanned,deadline,erase_until;
+ uint32_t total,received,expected,crc,scanned,deadline,erase_until,last_progress_ms;
  uint8_t header[16],state;
  bool replacing,erasing;
 } sense_install_state;
