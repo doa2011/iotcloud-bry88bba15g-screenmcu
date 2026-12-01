@@ -238,7 +238,10 @@ static bool guard_install(void *context) {
             screen_boot_ack(&boot_control) &&
             screen_boot_commit(&boot_control, &maintenance.update);
   ota_boot_committed = ok;
-  if (ok) stage(STAGE_OTA_COMMITTED);
+  if (ok) {
+    stage(STAGE_OTA_COMMITTED);
+    guard.send = board_ota_reply;
+  }
   /* A failed activation must release a temporary recovery hold. Otherwise
    * startup remains in the recovery loop and never initializes sensors.
    * Preserve forced fault-recovery holds: only a normal OTA recovery is released. */
@@ -253,27 +256,9 @@ static bool guard_install(void *context) {
 static void guard_restart(void *context) {
   (void)context;
   if (ota_boot_committed) {
-    /* The A1 record is already committed. Keep the diagnostic stage visible
-     * while NOR/SFC finish their last operation, and retry transient busy
-     * responses instead of abandoning the MCU with its sensor module held. */
+    /* The synchronous flag write and exact readback already finished the
+     * last NOR transaction. From here the factory loader owns the image. */
     stage(STAGE_OTA_HANDOFF);
-    bool handoff_ready = false;
-    for (unsigned attempt = 0; attempt < 3; ++attempt) {
-      if (board_ota_handoff_ready()) {
-        handoff_ready = true;
-        break;
-      }
-      board_watchdog_feed();
-      if (attempt != 2) board_delay(20);
-    }
-    if (!handoff_ready) {
-      board_send(NULL, "screen_ota_error reset_handoff_busy\r\n",
-                 sizeof("screen_ota_error reset_handoff_busy\r\n") - 1);
-      /* The verified A1 flag remains intact for a later reset/retry. Restore
-       * the running application's module instead of silently leaving PD12 low. */
-      if (normal_ready) screen_module_inhibit(&runtime.module, false);
-      return;
-    }
     board_module_write(NULL, false);
     recovery_latch(false);
     stage(STAGE_OTA_QUIESCE);
@@ -858,7 +843,7 @@ void screen_start(void) {
                        fault_latch_check == ~0x52454356u;
   uint32_t old_stage = fault_record[0];
   if ((latched_fault || (SYS->RSTSR & SYS_RSTSR_WDT_Msk)) &&
-      old_stage >= STAGE_EARLY && old_stage <= STAGE_OTA_RESET)
+      old_stage >= STAGE_EARLY && old_stage <= STAGE_OTA_HANDOFF)
     for (unsigned i = 0; i < 11; i++)
       previous_fault[i] = fault_record[i];
   for (unsigned i = 0; i < 11; i++)

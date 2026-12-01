@@ -8,7 +8,7 @@ typedef struct {
   size_t block_size, block_at, prefix_at;
   uint32_t offset, deadline;
   unsigned state;
-  bool receiving, staged;
+  bool receiving, staged, summary_retry_pending;
   void *context;
   uint32_t (*clock)(void *);
   bool (*send)(void *, const char *, size_t);

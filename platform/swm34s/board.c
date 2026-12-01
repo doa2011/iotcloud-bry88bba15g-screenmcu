@@ -630,27 +630,33 @@ static bool ready(unsigned timeout) {
   }
   return true;
 }
-/* The A1 write/readback has already succeeded. Verify idle again before
- * handing the existing NOR contents to the stock loader; do not erase or
- * change the NOR mode, QE or protection bits. */
-bool board_ota_handoff_ready(void) {
-  if (!ready(1000)) return false;
-  if (nor_read_mode != GUARD_NOR_GPIO) {
-    if (!nor_sfc_idle(1000)) return false;
-    SFC->CFG &= ~SFC_CFG_WREN_Msk;
-    __DSB();
+/* Final Guard ACK after verified A1. Neither a stopped SysTick nor a stuck
+ * UART may strand the old app. Share one finite polling budget for the
+ * complete reply and the last stop bit. No more NOR operations are issued. */
+bool board_ota_reply(void *ctx, const char *bytes, size_t size) {
+  (void)ctx;
+  if (!GPIO_GetBit(GPIOA, 5)) {
+    GPIO_SetBit(GPIOA, 5);
+    us(40000);
   }
-  /* board_send queues bytes, it does not wait for the final stop bit.
-   * Bound this wait: a missing ACK cannot veto an already committed install. */
-  uint32_t started = board_ms;
-  while (UART_IsTXBusy(UART0) && (uint32_t)(board_ms - started) < 100)
-    board_watchdog_feed();
+  unsigned remaining = 10000;
+  while (size || UART_IsTXBusy(UART0)) {
+    if (size && !UART_IsTXFIFOFull(UART0)) {
+      UART_WriteByte(UART0, (uint8_t)*bytes++);
+      --size;
+    } else {
+      if (!remaining) return false;
+      --remaining;
+      us(10);
+    }
+  }
   return true;
 }
 __attribute__((noinline,noreturn)) void board_ota_restart(void) {
   /* Preserve the existing watchdog handoff policy until stock-loader
-   * erase/copy timing has been measured. Tick and IRQs still run here. */
-  board_delay(30);
+   * erase/copy timing has been measured. Do not depend on a SysTick IRQ
+   * to separate the final feed from stopping the inherited WDT. */
+  us(30000);
   WDT->CR &= ~WDT_CR_EN_Msk;
   __DSB();
   /* Stock SV.04.00.04.00 @ 0x17d98: mask IRQs, reset GPIOA/TIMR,

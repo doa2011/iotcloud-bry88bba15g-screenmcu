@@ -2,11 +2,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define TRANSFER_TIMEOUT_MS 30000u
+#define SUMMARY_RETRY_MS 2000u
+
 static bool send(screen_maintenance *m, const char *s) {
   return m->send && m->send(m->context, s, strlen(s));
 }
 static void rearm(screen_maintenance *m, uint32_t fallback) {
-  m->deadline = (m->clock ? m->clock(m->context) : fallback) + 30000;
+  m->deadline = (m->clock ? m->clock(m->context) : fallback) + TRANSFER_TIMEOUT_MS;
 }
 static void abort_transfer(screen_maintenance *m) {
   bool active = m->state != 0;
@@ -33,6 +37,12 @@ void maintenance_init(screen_maintenance *m) {
   /* Call after clearing staged/state: the board can now release its hold. */
   if (was_busy && m->activity) m->activity(m->context, false);
 }
+static bool request_summary(screen_maintenance *m) {
+  char query[128];
+  snprintf(query, sizeof(query), "bin_summary 1 %s\r\n",
+           m->version ? m->version : "iotcloud-dev-dirty");
+  return send(m, query);
+}
 bool maintenance_query(screen_maintenance *m, uint32_t now) {
   /* A verified stage remains reserved until activation, explicit cancel or expiry. */
   if (m->state || m->staged)
@@ -40,11 +50,9 @@ bool maintenance_query(screen_maintenance *m, uint32_t now) {
   m->state = 1;
   m->staged = false;
   if (m->activity) m->activity(m->context, true);
-  m->deadline = now + 30000;
-  char query[128];
-  snprintf(query, sizeof(query), "bin_summary 1 %s\r\n",
-           m->version ? m->version : "iotcloud-dev-dirty");
-  if (!send(m, query)) {
+  rearm(m, now);
+  m->summary_retry_pending = true;
+  if (!request_summary(m)) {
     abort_transfer(m);
     return false;
   }
@@ -213,4 +221,10 @@ void maintenance_feed(screen_maintenance *m, uint8_t c, uint32_t now) {
 void maintenance_tick(screen_maintenance *m, uint32_t now) {
   if ((m->state || m->staged) && (int32_t)(now - m->deadline) >= 0)
     abort_transfer(m);
+  else if (m->state == 1 && m->summary_retry_pending &&
+           (int32_t)(now - (m->deadline - TRANSFER_TIMEOUT_MS + SUMMARY_RETRY_MS)) >= 0) {
+    /* Replay metadata once, without extending the original deadline. */
+    m->summary_retry_pending = false;
+    if (!request_summary(m)) abort_transfer(m);
+  }
 }

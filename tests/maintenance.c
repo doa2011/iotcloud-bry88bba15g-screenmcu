@@ -112,6 +112,9 @@ int main(void) {
   assert(!maintenance_query(&m, 1)); /* One raw UART owner at a time. */
   text(&m, summary);
   assert(m.state == 2);
+  unsigned after_summary = used;
+  maintenance_tick(&m, 2200);
+  assert(used == after_summary);
   text(&m, "+start_ota:OK\r\n");
   assert(m.state == 3);
   for (unsigned at = 0; at < sizeof(app); at += 1024) {
@@ -192,7 +195,17 @@ int main(void) {
   text(&m, "+start_ota:OK\r\n");
   text(&m, "+download_bin:1024,1024\r\n");
   assert(!m.state && !m.staged);
-  assert(maintenance_query(&m, UINT32_MAX - 100));
+  ticks = UINT32_MAX - 100;
+  used = 0;
+  assert(maintenance_query(&m, ticks));
+  unsigned first_query = used;
+  assert(first_query && strstr(output, "bin_summary 1 "));
+  maintenance_tick(&m, ticks + 1999);
+  assert(used == first_query);
+  maintenance_tick(&m, ticks + 2000);
+  assert(used == 2 * first_query && !memcmp(output, output + first_query, first_query));
+  maintenance_tick(&m, ticks + 29999);
+  assert(used == 2 * first_query && m.state == 1);
   maintenance_tick(&m, 30000);
   assert(!m.state);
   assert(strstr(output,"cancel_ota\r\n"));
