@@ -1,8 +1,13 @@
 name: Publish versioned SWM34S screen MCU release
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - "Screen host and preview contracts"
+    types: [completed]
     branches:
+      - 'fix/**'
+      - 'hotfix/**'
       - 'release/screen-*'
 
 permissions:
@@ -11,10 +16,12 @@ permissions:
 jobs:
   release:
     name: Build and publish pinned screen MCU release
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
 
       - name: Install ARM build tools
@@ -114,11 +121,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag="screen-${GITHUB_SHA}"
+          source_sha="${{ github.event.workflow_run.head_sha }}"
+          tag="screen-$source_sha"
           gh release create "$tag" \
-            --target "$GITHUB_SHA" \
-            --title "Screen MCU $GITHUB_SHA" \
-            --notes "SWM34S screen MCU firmware built from $GITHUB_SHA with pinned Arm GNU 13.3.Rel1 and official Synwit SDK 2025-08-07. Font and recovery bootstrap assets are carried forward unchanged." \
+            --target "$source_sha" \
+            --title "Screen MCU $source_sha" \
+            --notes "SWM34S screen MCU firmware built from the exact successful CI commit $source_sha with pinned Arm GNU 13.3.Rel1 and official Synwit SDK 2025-08-07. Font and recovery bootstrap assets are carried forward unchanged." \
             release-assets/screen_firmware.bin \
             release-assets/screen_recovery.bin \
             release-assets/screen_zh32.iotfnt \
