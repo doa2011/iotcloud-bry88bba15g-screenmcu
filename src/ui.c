@@ -863,10 +863,11 @@ static bool sense_default_home(const screen_model *m){
     if(it->x||it->w!=4||it->source||it->hide_title)continue;
     if(it->id==1&&it->type==SC_CLOCK&&it->y==0&&it->h==2)mask|=1;
     if(it->id==5&&it->type==SC_WEATHER&&it->y==2&&it->h==1)mask|=2;
-    if(it->type==SC_VALUE&&it->h==1&&it->value_mode==0){
-      if(it->id==2&&it->binding==MET_CO2&&it->y==3)mask|=4;
-      if(it->id==4&&it->binding==MET_TEMP&&it->y==4)mask|=8;
-      if(it->id==3&&it->binding==MET_PM25&&it->y==5)mask|=16;
+    /* Keep the five-slot geometry fixed, but permit supported local sensor bindings. */
+    if(it->type==SC_VALUE&&it->h==1&&it->value_mode==0&&it->binding<=MET_TVOC){
+      if(it->id==2&&it->y==3)mask|=4;
+      if(it->id==4&&it->y==4)mask|=8;
+      if(it->id==3&&it->y==5)mask|=16;
     }
   }
   return count==5&&mask==31;

@@ -574,6 +574,14 @@ static void htc_homepage(void) {
  assert(lv_anim_count_running()==0);
  model.asleep=false;model.page=1;screen_ui(&model,125000,false);draw();
  assert(lv_anim_count_running()==0);
+ /* Rebinding a fixed sensor slot must not fall back to the old vertical grid. */
+ for(unsigned i=0;i<model.scene.count;i++)if(model.scene.item[i].page==0&&model.scene.item[i].id==2){model.scene.item[i].binding=MET_HUM;strcpy(model.scene.item[i].title,"湿度");}
+ model.scene.revision++;model.page=0;screen_sample_set(&model,MET_HUM,58,true,125001);
+ assert(screen_ui(&model,125001,false));draw();
+ lv_obj_t *humidity=find(lv_scr_act(),"湿度");assert(humidity);
+ lv_area_t h0,h1,h2;lv_obj_get_coords(lv_obj_get_parent(humidity),&h0);lv_obj_get_coords(lv_obj_get_parent(find(lv_scr_act(),"温度")),&h1);lv_obj_get_coords(lv_obj_get_parent(find(lv_scr_act(),"PM2.5")),&h2);
+ assert(h0.y1==UI_SENSE_SENSOR_TOP&&h0.y1==h1.y1&&h1.y1==h2.y1&&h0.x2<h1.x1&&h1.x2<h2.x1);
+ rain_icon(UI_SENSE_ICON_SIZE);artifact("sense-home-humidity-binding");
 }
 static void sense_asset_icon_render(void) {
  /* Synthetic opaque red 8x8 fixture; copyrighted graphics are not in CI. */
