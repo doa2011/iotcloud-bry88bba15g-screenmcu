@@ -123,15 +123,21 @@ jobs:
         run: |
           source_sha="${{ github.event.workflow_run.head_sha }}"
           tag="screen-$source_sha"
-          gh release create "$tag" \
-            --target "$source_sha" \
-            --title "Screen MCU $source_sha" \
-            --notes "SWM34S screen MCU firmware built from the exact successful CI commit $source_sha with pinned Arm GNU 13.3.Rel1 and official Synwit SDK 2025-08-07. Font and recovery bootstrap assets are carried forward unchanged." \
-            release-assets/screen_firmware.bin \
-            release-assets/screen_recovery.bin \
-            release-assets/screen_zh32.iotfnt \
-            release-assets/manifest.json \
-            release-assets/SHA256SUMS
+          if gh release view "$tag" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$tag" --json isDraft --jq '.isDraft')"
+            test "$is_draft" = false
+            echo "Preserving existing immutable screen release $tag"
+          else
+            gh release create "$tag" \
+              --target "$source_sha" \
+              --title "Screen MCU $source_sha" \
+              --notes "SWM34S screen MCU firmware built from the exact successful CI commit $source_sha with pinned Arm GNU 13.3.Rel1 and official Synwit SDK 2025-08-07. Font and recovery bootstrap assets are carried forward unchanged." \
+              release-assets/screen_firmware.bin \
+              release-assets/screen_recovery.bin \
+              release-assets/screen_zh32.iotfnt \
+              release-assets/manifest.json \
+              release-assets/SHA256SUMS
+          fi
 
       - name: Prepare immutable G3 OTA MCU export metadata
         env:
