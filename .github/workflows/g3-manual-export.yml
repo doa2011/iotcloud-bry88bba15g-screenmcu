@@ -1,0 +1,73 @@
+name: Manual verified G3 export
+run-name: Manual G3 export ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Unique orchestration request
+        required: true
+        type: string
+      source_branch:
+        description: Branch of the exact successful source build
+        required: true
+        type: string
+      source_commit:
+        description: Exact source commit already merged into main
+        required: true
+        type: string
+      source_run_id:
+        description: Successful source Actions run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g3-dev-export
+  cancel-in-progress: false
+jobs:
+  export:
+    if: github.ref == 'refs/heads/main' && github.repository == 'doa2011/iotcloud-bry88bba15g-screenmcu'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact source is already merged into main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          
+        run: |
+          python3 - <<'PY'
+          import base64,json,os,re,subprocess
+          repo=os.environ["GITHUB_REPOSITORY"]
+          sha=os.environ["SOURCE_COMMIT"]
+          run_id=os.environ["SOURCE_RUN_ID"]
+          assert re.fullmatch(r"[0-9a-f]{40}",sha)
+          assert run_id.isdecimal()
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/{path}"]))
+          c=api(f"compare/{sha}...main")
+          assert c["status"] in ("ahead","identical") and c["behind_by"]==0,"source not merged into main"
+          r=api(f"actions/runs/{run_id}")
+          assert r["head_sha"]==sha and r["head_branch"]==os.environ["SOURCE_BRANCH"]
+          assert r["head_repository"]["full_name"]==repo and r["event"] in ("push","workflow_dispatch")
+          assert r["status"]=="completed" and r["conclusion"]=="success"
+          assert r["path"].split("@")[0]==".github/workflows/test.yml"
+          PY
+      - name: Export immutable source artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPORT_KIND: mcu
+          EXPORT_BRANCH: ${{ inputs.source_branch }}
+          EXPORT_WORKFLOW: test.yml
+          EXPORT_ARTIFACT: screen-mcu-firmware
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: python3 tools/g3_dev_export.py
