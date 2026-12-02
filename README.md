@@ -14,6 +14,27 @@ BRY88BBA15G 的独立 SWM34SVET6-50 应用，480 × 854 RGB565，LVGL 8.3.11。
 
 [屏幕交互演示](https://phicomm-io.github.io/dakin_lvgl/) · [WebUI 演示](https://phicomm-io.github.io/demos/daikin-g3/) · [设计要求](docs/UI-REDESIGN-PLAN.md) · [串口恢复与 WDT](docs/RECOVERY-WDT.md) · [电源管理](docs/POWER-MANAGEMENT.md)
 
+## 本分支增强：Sense HD 与独立媒体模式
+
+基于 [phicomm-io/iotcloud-bry88bba15g-screenmcu](https://github.com/phicomm-io/iotcloud-bry88bba15g-screenmcu)，保持原厂 UART 业务、应用地址、原厂引导兼容及第三方许可。以下为相对本次开发的上游基线（`a84036d`）的主要扩展；上游后续更新可能包含类似功能。
+
+| 方向 | 本分支主要改动 |
+| --- | --- |
+| HTC Sense 风格首页 | 独立时、分、秒整组数字翻页，仅变化的时间单元翻动。小时/分钟原生 195×150，秒 58×45 并叠放于分钟右下角；顶部日期与状态栏、底部三列本地传感器。保持预设首页几何布局，支持更换三列传感器绑定。 |
+| 全屏动态天气 | 天气层位于时钟上方，云、雨、雷雨、雪等可跨越组件边界；高分辨率资源、粒子缩放、透明混合及局部脏区优化，避免不必要的整屏重绘。 |
+| Sense HD 资源 | 保留 IOTSNS01 格式、120 个稳定资源 ID；使用约 1 MiB NOR 银行、无损 RLE、显式资源替换、CRC 和回读校验；失效回退内置资源，不依赖外部资源完成启动。资源安装无需重启 MCU。 |
+| 共享内存与绘制 | Sense HD 时钟、天气资源与媒体复用共享内存区，按所有权互斥；相册和天气不同时占用资源，撤销租约前停止相关绘制/资源读取。优化 JPEG/RGB565 渲染路径和帧更新。 |
+| 独立全屏相册 | 独立于普通场景页与通知栈的全屏媒体模式；会话/帧所有权约束防止退出后被旧帧重新拉起，保留上一张直到新图准备完成。支持独立亮度、供电状态超时、手势退出与恢复原页面。 |
+| OTA 与恢复 | 完善维护 UART 独占、重复请求/暂存镜像保护、取消及 NOR 回读校验、启动会话与镜像摘要验证，避免相册/天气与升级同时占用资源；保留原厂引导区。 |
+
+**配套与验收（2026-12-02）：** 屏幕 MCU [fe513a5](https://github.com/doa2011/iotcloud-bry88bba15g-screenmcu/commit/fe513a5c765b515e05b8dfb576c9b4651281f22e) 与 ESP32 [99391ab](https://github.com/doa2011/iotcloud-community-firmware/commit/99391ab70829b100f9ccd5dbf508b92608bd6a2f)、WebUI [f6a1762](https://github.com/doa2011/iotcloud-community-frontend/commit/f6a1762058d17730d9f4023b1e33d8223f9616f5) 为本次用户实机验收组合。MCU [验收构建 CI](https://github.com/doa2011/iotcloud-bry88bba15g-screenmcu/actions/runs/46654995050) · [主线合并 PR #20](https://github.com/doa2011/iotcloud-bry88bba15g-screenmcu/pull/20)。这不代表所有热升级异常路径均已修复。
+
+详细说明：[Sense HD](docs/SENSE-HD-20261201.md) · [相册策略](docs/album-mode-design.md) · [媒体绘制](docs/MEDIA-PERFORMANCE.md) · [OTA 维护模式](docs/OTA-2.0-LIVE-MAINTENANCE-20261130.md)。历史设计文档中的候选状态以当时记录为准。
+
+Sense HD 资源采用用户本地转换：[在线工具](https://doa2011.github.io/g3-ota/sense-builder/) 或 `tools/prepare_sense_assets.py --device-hd --confirm-local-use`。不公开再分发 HTC 专有天气源素材或转换包；替换单银行资源时旧包不能保证保留，失败使用内置资源。
+
+**安装：** 只使用匹配的 `screen_firmware.bin` 应用镜像（421888 字节，地址 `0x14000`），不要当成整片 Flash 镜像；首次迁移、恢复镜像与普通社区 MCU 升级路径应区分。热升级卡住及失败恢复仍需专项验证。
+
 ## 构建
 
 依赖来源、版本和摘要见 `dependencies.lock.json`、`cjson.lock.json`、`platform/swm34s/sdk.lock.json`。SDK 使用芯片厂商原始 SWM341_Lib；代码与资源分别遵循 `LICENSE` 和 `resources`／字体目录中的第三方许可。
