@@ -778,12 +778,17 @@ bool board_nor_write(void *ctx,uint32_t a,const void *v,size_t n) {
   return a>=0x780000&&a<=0x7e8000&&n<=0x7e8000-a&&nor_program(a,v,n);
 }
 /* Optional wallpaper banks are isolated from factory images, fonts and OTA. */
-/* First installation only: caller checks entire candidate bank blank.
- * No erase interface and no arbitrary address access. */
+/* Dedicated Sense bank; final 4 KiB journal is writable but never erased
+ * by the Sense installer. No access to OTA, fonts or wallpaper. */
 bool board_sense_write(void *ctx,uint32_t a,const void *v,size_t n){
   (void)ctx;
   if(a<0xf00000u||a>=0x1000000u||!n||n>0x1000000u-a)return false;
   return nor_program(a,v,n);
+}
+bool board_sense_erase(void *ctx,uint32_t a,size_t n){
+  (void)ctx;
+  if(a<0xf00000u||a>=0xfff000u||(a&4095u)||n!=4096u||!writable())return false;
+  return nor_erase_block(a,0x20);
 }
 bool board_resource_write(void *ctx,uint32_t a,const void *v,size_t n) {
   (void)ctx;

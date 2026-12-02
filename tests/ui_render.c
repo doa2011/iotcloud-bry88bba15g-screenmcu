@@ -505,6 +505,7 @@ static void htc_advance(unsigned ms) {
  lv_tick_inc(ms);lv_anim_refr_now();draw();
 }
 static void htc_homepage(void) {
+ assert(sense_assets_cache_claim(media.pixels,sizeof(media.pixels)));
  screen_init(&model);model.page=0;model.clock_valid=true;
  model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
  model.weather.valid=true;model.weather.expired=false;model.weather.fields=1;
@@ -516,14 +517,30 @@ static void htc_homepage(void) {
  assert(find(lv_scr_act(),"CO2")&&find(lv_scr_act(),"温度")&&find(lv_scr_act(),"PM2.5"));
  assert(!find(lv_scr_act(),"湿度"));assert(lv_anim_count_running()==0);
  lv_obj_t *date=find(lv_scr_act(),"周五 10-04");assert(date);
- lv_obj_t *clock=lv_obj_get_parent(date);
- assert(lv_obj_get_x(date)==12&&lv_obj_get_y(date)==0);
+ assert(lv_obj_get_parent(date)==lv_scr_act());
+ assert(lv_obj_get_x(date)==UI_MARGIN&&lv_obj_get_y(date)==UI_MARGIN+2);
+ lv_obj_t *clock=NULL;
+ for(unsigned i=0;i<lv_obj_get_child_cnt(lv_scr_act());i++){
+  lv_obj_t *candidate=lv_obj_get_child(lv_scr_act(),i);
+  if(lv_obj_get_y(candidate)==UI_GRID_TOP&&lv_obj_get_height(candidate)==UI_SENSE_CLOCK_H&&
+     lv_obj_get_width(candidate)==UI_GRID_WIDTH){clock=candidate;break;}
+ }
+ assert(clock);
  lv_obj_t *hour=lv_obj_get_child(clock,0),*minute=lv_obj_get_child(clock,1),*seconds=lv_obj_get_child(clock,2);
  assert(lv_obj_get_y(hour)==lv_obj_get_y(minute));
  assert(lv_obj_get_width(hour)==lv_obj_get_width(minute));
+ assert(lv_obj_get_width(hour)==195&&lv_obj_get_height(hour)==150);
+ for(unsigned i=0;i<3;i++){
+  lv_obj_t *tile=lv_obj_get_child(clock,i),*img=lv_obj_get_child(tile,0);
+  assert(lv_img_get_zoom(img)==256);
+  const lv_img_dsc_t *src=lv_img_get_src(img);
+  assert(src&&src->header.w==lv_obj_get_width(tile)&&src->header.h==lv_obj_get_height(tile));
+ }
+ inside(clock);
  assert(abs(lv_obj_get_width(seconds)*10-lv_obj_get_width(minute)*3)<=10);
  assert(lv_obj_get_x(seconds)>lv_obj_get_x(minute)&&lv_obj_get_y(seconds)>lv_obj_get_y(minute));
- assert(lv_obj_get_y(seconds)+lv_obj_get_height(seconds)<=UI_SENSE_CLOCK_H-24);
+ assert(lv_obj_get_x(seconds)+lv_obj_get_width(seconds)==lv_obj_get_x(minute)+lv_obj_get_width(minute));
+ assert(lv_obj_get_y(seconds)+lv_obj_get_height(seconds)==lv_obj_get_y(minute)+lv_obj_get_height(minute));
  rain_icon(UI_SENSE_ICON_SIZE);
  lv_obj_t *c0=lv_obj_get_parent(find(lv_scr_act(),"CO2"));
  lv_obj_t *c1=lv_obj_get_parent(find(lv_scr_act(),"温度"));
@@ -549,10 +566,22 @@ static void htc_homepage(void) {
  assert(screen_ui(&model,124000,false));draw();
  assert(lv_anim_count_running()==3);
  htc_advance(250);artifact("sense-clock-hour-rollover");
+ assert(sense_assets_cache_release(media.pixels));
+ assert(lv_anim_count_running()==0);
+ memset(media.pixels,0x5a,sizeof(media.pixels));
+ htc_advance(100);assert(((uint8_t*)media.pixels)[sizeof(media.pixels)-1]==0x5a);
  model.asleep=true;screen_ui(&model,124250,false);
  assert(lv_anim_count_running()==0);
  model.asleep=false;model.page=1;screen_ui(&model,125000,false);draw();
  assert(lv_anim_count_running()==0);
+ /* Rebinding a fixed sensor slot must not fall back to the old vertical grid. */
+ for(unsigned i=0;i<model.scene.count;i++)if(model.scene.item[i].page==0&&model.scene.item[i].id==2){model.scene.item[i].binding=MET_HUM;strcpy(model.scene.item[i].title,"湿度");}
+ model.scene.revision++;model.page=0;screen_sample_set(&model,MET_HUM,58,true,125001);
+ assert(screen_ui(&model,125001,false));draw();
+ lv_obj_t *humidity=find(lv_scr_act(),"湿度");assert(humidity);
+ lv_area_t h0,h1,h2;lv_obj_get_coords(lv_obj_get_parent(humidity),&h0);lv_obj_get_coords(lv_obj_get_parent(find(lv_scr_act(),"温度")),&h1);lv_obj_get_coords(lv_obj_get_parent(find(lv_scr_act(),"PM2.5")),&h2);
+ assert(h0.y1==UI_SENSE_SENSOR_TOP&&h0.y1==h1.y1&&h1.y1==h2.y1&&h0.x2<h1.x1&&h1.x2<h2.x1);
+ rain_icon(UI_SENSE_ICON_SIZE);artifact("sense-home-humidity-binding");
 }
 static void sense_asset_icon_render(void) {
  /* Synthetic opaque red 8x8 fixture; copyrighted graphics are not in CI. */
@@ -580,17 +609,28 @@ static void sense_weather_render(void) {
  screen_sample_set(&model,MET_TEMP,23.5f,true,130000);
  screen_sample_set(&model,MET_PM25,8,true,130000);
  assert(screen_ui(&model,130000,false));draw();
+ lv_obj_t *layer=lv_obj_get_child(lv_scr_act(),-1);
+ assert(layer&&lv_obj_get_x(layer)==0&&lv_obj_get_y(layer)==0);
+ assert(lv_obj_get_width(layer)==SCREEN_WIDTH&&lv_obj_get_height(layer)==SCREEN_HEIGHT);
+ assert(!lv_obj_has_flag(layer,LV_OBJ_FLAG_CLICKABLE));
  memcpy(image,frame,sizeof(frame));
  lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-rain");
  assert(memcmp(image,frame,sizeof(frame)));
- const unsigned sensor_start=UI_SENSE_SENSOR_TOP*SCREEN_WIDTH;
- assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
- lv_tick_inc(5000);lv_timer_handler();draw();artifact("sense-weather-wiper");
+ const unsigned clock_start=UI_GRID_TOP*SCREEN_WIDTH;
+ assert(memcmp(image+clock_start,frame+clock_start,UI_SENSE_CLOCK_H*SCREEN_WIDTH*sizeof(*frame)));
+ model.second++;assert(screen_ui(&model,130001,false));draw();
+ assert(lv_obj_get_child(lv_scr_act(),-1)==layer);
+ for(unsigned i=0;i<6;i++){
+  lv_tick_inc(50);lv_timer_handler();draw();
+  memcpy(image,frame,sizeof(frame));lv_obj_invalidate(lv_scr_act());draw();
+  assert(!memcmp(image,frame,sizeof(frame)));
+ }
+ lv_tick_inc(4700);lv_timer_handler();draw();artifact("sense-weather-wiper");
  lv_tick_inc(60000);lv_timer_handler();draw();artifact("sense-weather-replay-start");
  memcpy(image,frame,sizeof(frame));
  lv_tick_inc(3200);lv_timer_handler();draw();artifact("sense-weather-replay-rain");
  assert(memcmp(image,frame,sizeof(frame)));
- assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+
  model.weather.icon=1;strcpy(model.weather.text,"晴");
  assert(screen_ui(&model,130500,false));draw();memcpy(image,frame,sizeof(frame));
  lv_tick_inc(1500);lv_timer_handler();draw();artifact("sense-weather-sun");
@@ -599,7 +639,13 @@ static void sense_weather_render(void) {
  htc_advance(500);memcpy(image,frame,sizeof(frame));
  lv_tick_inc(1200);lv_timer_handler();draw();artifact("sense-weather-night");
  assert(memcmp(image,frame,sizeof(frame)));
- assert(!memcmp(image+sensor_start,frame+sensor_start,(SCREEN_WIDTH*SCREEN_HEIGHT-sensor_start)*sizeof(*frame)));
+
+ model.weather.icon=6;strcpy(model.weather.text,"雾");model.hour=12;
+ assert(screen_ui(&model,130700,false));htc_advance(500);memcpy(image,frame,sizeof(frame));
+ lv_tick_inc(3500);lv_timer_handler();draw();artifact("sense-weather-soft-mist");
+ assert(memcmp(image,frame,sizeof(frame)));
+ memcpy(image,frame,sizeof(frame));lv_obj_invalidate(lv_scr_act());draw();
+ assert(!memcmp(image,frame,sizeof(frame)));
  model.weather.expired=true;assert(screen_ui(&model,131000,false));draw();
  model.page=1;assert(screen_ui(&model,132000,false));draw();
 }

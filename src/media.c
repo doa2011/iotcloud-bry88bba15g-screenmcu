@@ -2,9 +2,15 @@
 #include "media.h"
 #include "scene.h"
 #include "stream.h"
+#include "sense_assets.h"
 #include <string.h>
 screen_media media;
-void media_init(screen_media *m) { memset(m, 0, sizeof(*m)); album_mode_init(&m->album); }
+void media_init(screen_media *m) { sense_assets_cache_release(m->pixels);memset(m, 0, sizeof(*m)); album_mode_init(&m->album); }
+bool media_sense_cache(screen_media *m,bool eligible){
+ if(!eligible||m->active||m->album.active)return sense_assets_cache_release(m->pixels);
+ if(!sense_assets_cache_claim(m->pixels,sizeof(m->pixels)))return false;
+ m->decoded_id=0;return true;
+}
 static media_image *image(screen_media *m, uint32_t id) {
   for (unsigned i = 0; i < MEDIA_IMAGE_SLOTS; i++)
     if (id && m->images[i].id == id)
@@ -77,6 +83,8 @@ static void finish(screen_media *m, media_notice *q, unsigned state) {
 /* Decode only when selecting or replacing an uploaded image. The foreground
  * owner serializes this buffer with LVGL; LCD scanout uses separate frames. */
 static bool decode_image(screen_media *m, uint32_t id) {
+  /* Revoke before any decoder (including failing/partial decodes) writes. */
+  sense_assets_cache_release(m->pixels);
   m->decoded_id = 0;
   media_image *im = image(m, id);
   media_jpeg j;

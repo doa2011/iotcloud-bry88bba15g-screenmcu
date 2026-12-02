@@ -43,6 +43,17 @@ jobs:
           path: .deps/htchome
           persist-credentials: false
       - run: python3 tools/prepare_sense_assets.py .deps/htchome "$RUNNER_TEMP/sense-local" --device-small --compress --confirm-local-use
+      - run: python3 tools/prepare_sense_assets.py .deps/htchome "$RUNNER_TEMP/sense-hd-local" --device-hd --confirm-local-use
+      - run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          p=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'sense-hd-local/manifest.json').read_text())
+          assert p['profile']=='device-hd' and len(p['assets'])==120 and p['pack_bytes']<=1048576
+          assert any(max(a['width'],a['height'])>20 for a in p['assets'] if 15<=a['id']<=23)
+          print('HD pack bytes',p['pack_bytes'],'decoded bytes',p['total_bytes'])
+          for a in p['assets']:
+              print(a['id'],a['source'],a['width'],a['height'],a['bytes'])
+          PY
       - run: python3 -c 'import json,os,pathlib; p=json.loads((pathlib.Path(os.environ["RUNNER_TEMP"])/"sense-local/manifest.json").read_text()); print("Real source PNGs",len(p["assets"]),"pack bytes",p["pack_bytes"]); assert len(p["assets"])==120'
 
   screen-firmware:

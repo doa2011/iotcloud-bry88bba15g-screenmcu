@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <string.h>
 static unsigned char pack[42],bad[42],rle[44];
+static uint8_t big_pack[56+2*72000],shared[200000];
 static size_t reader_size=sizeof(pack);
 static unsigned calls;
 static bool reader(void *ctx,uint32_t at,void *dst,size_t n){
@@ -32,9 +33,12 @@ int main(void){
  assert(!sense_assets_get(SENSE_ASSET_RAIN,&s)&&calls==0);
  assert(!sense_assets_poll()&&calls==1);
  assert(sense_assets_poll()&&calls==2);
+ assert(!sense_assets_peek(SENSE_ASSET_RAIN,&s));
+ assert(!sense_assets_poll()&&calls==2);
  assert(!sense_assets_get(SENSE_ASSET_RAIN,&s)&&calls==2);
  assert(sense_assets_poll()&&calls==3);
  assert(sense_assets_get(SENSE_ASSET_RAIN,&s)&&s.data!=pack+36&&s.width==2);
+ assert(sense_assets_peek(SENSE_ASSET_RAIN,&s));
  assert(!memcmp(s.data,pack+36,6)&&calls==3);
  sense_assets_select(42);assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));
  assert(sense_assets_poll()&&sense_assets_get(SENSE_ASSET_RAIN,&s));
@@ -61,5 +65,38 @@ int main(void){
  rle[40]=46;sense_assets_select(1);
  assert(!sense_assets_get(SENSE_ASSET_RAIN,&s));
  assert(!sense_assets_poll()&&!sense_assets_get(SENSE_ASSET_RAIN,&s));
+ sense_assets_unmount();
+ /* Two 72 KB sprites exercise offsets above 65535 and lease revocation
+  * during an in-flight NOR read; no poll may write media pixels afterward. */
+ memcpy(big_pack,"IOTSNS01",8);scene_put32(big_pack+8,sizeof(big_pack));big_pack[12]=2;
+ for(unsigned i=0;i<2;i++){
+  uint8_t *e=big_pack+16+20*i;
+  e[0]=(uint8_t)(15+i);e[2]=200;e[4]=120;
+  scene_put32(e+8,56+72000*i);scene_put32(e+12,72000);
+  memset(big_pack+56+72000*i,0x31+i,72000);
+  scene_put32(e+16,scene_crc32(big_pack+56+72000*i,72000));
+ }
+ reader_size=sizeof(big_pack);
+ assert(sense_assets_bind(reader,big_pack,0xf00000,sizeof(big_pack)));
+ assert(sense_assets_cache_claim(shared,sizeof(shared)));
+ assert(!sense_assets_cache_claim(shared,sizeof(shared)));
+ assert(!sense_assets_poll()&&!sense_assets_poll()&&sense_assets_poll());
+ for(unsigned i=0;i<2;i++){
+  assert(sense_assets_prefetch(15+i,15+i));
+  assert(!sense_assets_get(15+i,&s));
+  for(unsigned j=0;j<300&&!sense_assets_peek(15+i,&s);j++)sense_assets_poll();
+  assert(sense_assets_peek(15+i,&s)&&s.data==shared+i*72000);
+  assert(s.data[71999]==0x31+i);
+ }
+ assert(!sense_assets_cache_release(big_pack));
+ assert(sense_assets_cache_release(shared));
+ assert(!sense_assets_peek(15,&s)&&!sense_assets_peek(16,&s));
+ assert(sense_assets_cache_claim(shared,sizeof(shared)));
+ assert(!sense_assets_get(15,&s));assert(!sense_assets_poll());
+ assert(sense_assets_cache_release(shared));
+ assert(!sense_assets_prefetch(15,16));
+ memset(shared,0x5a,sizeof(shared));before=calls;
+ assert(!sense_assets_poll()&&calls==before&&shared[0]==0x5a);
+ assert(!sense_assets_get(15,&s));assert(!sense_assets_poll()&&calls==before);
  sense_assets_unmount();
 }
