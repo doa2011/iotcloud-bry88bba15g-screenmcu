@@ -1,0 +1,33 @@
+name: Export verified G3 dev firmware
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/g3-dev-export.yml', 'tools/g3_dev_export.py']
+  workflow_run:
+    workflows: ["Screen host and preview contracts"]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: g3-dev-export
+  cancel-in-progress: false
+jobs:
+  export:
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == (vars.G3_DEV_BRANCH || 'feature/htc-sense-hd-20261201')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Export exact successful push artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPORT_KIND: mcu
+          EXPORT_BRANCH: ${{ vars.G3_DEV_BRANCH || 'feature/htc-sense-hd-20261201' }}
+          EXPORT_WORKFLOW: test.yml
+          EXPORT_ARTIFACT: screen-mcu-firmware
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 tools/g3_dev_export.py
