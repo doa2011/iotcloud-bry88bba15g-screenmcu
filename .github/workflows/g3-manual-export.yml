@@ -70,4 +70,5 @@ jobs:
           EXPORT_WORKFLOW: test.yml
           EXPORT_ARTIFACT: screen-mcu-firmware
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          EXPORT_MANUAL_ONLY: "true"
         run: python3 tools/g3_dev_export.py

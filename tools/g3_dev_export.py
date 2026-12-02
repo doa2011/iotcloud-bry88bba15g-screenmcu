@@ -219,6 +219,7 @@ def main():
             "changed_paths": paths,
             "impact_unknown": impact_unknown,
             "impact_compare_base": compare_base,
+            "manual_only": os.environ.get("EXPORT_MANUAL_ONLY") == "true",
         }
         path = directory / "g3-export.json"
         path.write_text(json.dumps(meta, indent=2) + "\n")
