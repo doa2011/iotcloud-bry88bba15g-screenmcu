@@ -3,6 +3,7 @@
 #include "appearance.h"
 #include "services.h"
 #include "widgets.h"
+#include "screen_caps.h"
 #include <stdbool.h>
 #include <stdint.h>
 #define SCREEN_WIDTH 480
@@ -27,6 +28,7 @@ typedef struct {
   screen_appearance appearance;
   scene_data data[SCENE_ITEMS];
   screen_weather weather;
+  screen_weather_performance weather_performance;
   reminder_notice reminders[REMINDER_MAX];
   bool dnd, ota;
   uint8_t present;
@@ -56,6 +58,7 @@ const char *screen_tvoc_text(unsigned level);
 bool screen_ui(const screen_model *, uint32_t, bool demo);
 /* In dimmed (nonzero backlight) sleep, keep page-six album pixels current. */
 bool screen_ui_lit(const screen_model *, uint32_t, bool demo, bool backlight_lit);
+void screen_ui_set_time_source(uint32_t (*clock_us)(void));
 bool sensor_uart_value(const uint8_t *, unsigned, uint8_t, uint16_t *);
 bool sensor_sht3x(const uint8_t[6], float *, float *);
 unsigned battery_permille(unsigned millivolts);

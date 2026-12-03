@@ -966,6 +966,7 @@ void screen_start(void) {
   sense_install=(sense_install_state){.read=board_nor_read,.write=board_sense_write,.erase=board_sense_erase};
   stage(STAGE_LVGL);
   lv_init();
+  screen_ui_set_time_source(board_time_us);
   board_lvgl_tick_start();
   display_dma_init();
   /* Serialize pixel drawing and DMA reads to avoid three concurrent SDRAM

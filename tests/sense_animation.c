@@ -1,4 +1,5 @@
 #include "sense_animation.h"
+#include "screen_caps.h"
 #include <assert.h>
 #include <stdio.h>
 static unsigned count(const sense_timeline *t,unsigned kind){
@@ -41,5 +42,12 @@ int main(void){
  assert(a.height==1000&&!a.back&&b.height==1000&&b.back);
  unsigned min=1001;for(unsigned i=0;i<=500;i++){sense_flip_pose f=sense_flip(i);assert(f.height<=1000);if(f.height<min)min=f.height;}
  assert(min<10);
- puts("Sense timing: finite particles, wraparound, wiper, lightning, flip projection");
+ unsigned stable=0,overload=0;uint16_t interval=50;
+ interval=sense_weather_auto_interval(interval,40000,480u*854u,&stable,&overload);assert(interval==50);
+ interval=sense_weather_auto_interval(interval,40000,480u*854u,&stable,&overload);assert(interval==66);
+ stable=overload=0;interval=66;for(unsigned i=0;i<8;i++)interval=sense_weather_auto_interval(interval,1000,10000,&stable,&overload);assert(interval==50);
+ sense_weather_perf_reset();sense_weather_perf_record(123,456);sense_weather_perf_record(77,200);sense_weather_perf_effective(66,SCREEN_WEATHER_COMPLEXITY_BALANCED);
+ sense_weather_perf_stats stats;sense_weather_perf_get(&stats);
+ assert(stats.draw_calls==2&&stats.draw_total_us==200&&stats.draw_max_us==123&&stats.draw_pixels==656&&stats.effective_interval_ms==66);
+ puts("Sense timing: weather adaptive interval and render telemetry");
 }

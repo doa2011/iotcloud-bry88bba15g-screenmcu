@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "sense_animation.h"
+#include "screen_caps.h"
 #include <string.h>
 /* Timings independently transcribed from HTC Home 2.x, pinned in
  * docs/sense-animation.md. Bounded integer sampling for embedded rendering. */
@@ -145,3 +146,21 @@ unsigned sense_cloud_zoom(unsigned width,unsigned height,unsigned area_width,boo
  unsigned z=target*256u/side;
  return z<256?256:z>2048?2048:z;
 }
+
+
+/* Invalidation batching preserves all particles, textures and alpha precision. */
+static sense_weather_perf_stats weather_perf;
+uint16_t sense_weather_auto_interval(uint16_t current,uint32_t draw_us,uint32_t dirty_pixels,unsigned *stable,unsigned *overload){
+ static const uint16_t steps[]={33,40,50,66,80,100};unsigned at=2;
+ for(unsigned i=0;i<sizeof(steps)/sizeof(steps[0]);i++)if(steps[i]>=current){at=i;break;}
+ bool heavy=draw_us>(uint32_t)current*700u||dirty_pixels>=480u*854u*70u/100u;
+ bool light=draw_us<(uint32_t)current*200u&&dirty_pixels<480u*854u/3u;
+ if(heavy){if(stable)*stable=0;if(overload&&++*overload>=2u){if(at+1<sizeof(steps)/sizeof(steps[0]))at++;*overload=0;}}
+ else if(light){if(overload)*overload=0;if(stable&&++*stable>=8u){if(at)at--;*stable=0;}}
+ else{if(stable)*stable=0;if(overload)*overload=0;}
+ return steps[at];
+}
+void sense_weather_perf_reset(void){memset(&weather_perf,0,sizeof(weather_perf));}
+void sense_weather_perf_record(uint32_t draw_us,uint32_t pixels){++weather_perf.draw_calls;weather_perf.draw_total_us+=draw_us;if(draw_us>weather_perf.draw_max_us)weather_perf.draw_max_us=draw_us;weather_perf.draw_pixels+=pixels;}
+void sense_weather_perf_effective(uint16_t interval_ms,unsigned complexity){weather_perf.effective_interval_ms=interval_ms;weather_perf.complexity=(uint8_t)complexity;}
+void sense_weather_perf_get(sense_weather_perf_stats *out){if(out)*out=weather_perf;}

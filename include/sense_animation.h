@@ -27,3 +27,9 @@ bool sense_sample(const sense_timeline *,unsigned index,uint32_t now,sense_pose 
 sense_flip_pose sense_flip(uint32_t elapsed_ms);
 
 unsigned sense_cloud_zoom(unsigned width,unsigned height,unsigned area_width,bool dark);
+typedef struct { uint32_t draw_calls,draw_total_us,draw_max_us,draw_pixels; uint16_t effective_interval_ms; uint8_t complexity; } sense_weather_perf_stats;
+uint16_t sense_weather_auto_interval(uint16_t current,uint32_t draw_us,uint32_t dirty_pixels,unsigned *stable,unsigned *overload);
+void sense_weather_perf_reset(void);
+void sense_weather_perf_record(uint32_t draw_us,uint32_t pixels);
+void sense_weather_perf_effective(uint16_t interval_ms,unsigned complexity);
+void sense_weather_perf_get(sense_weather_perf_stats *);
