@@ -1380,8 +1380,10 @@ static bool sense_pose_changed(const sense_pose *a,const sense_pose *b) {
  * intentionally retain a full-layer refresh because they alter the backdrop. */
 static void sense_weather_union(lv_area_t *dst,bool *valid,const lv_area_t *src){
  if(!*valid){*dst=*src;*valid=true;return;}
- if(src->x1<dst->x1)dst->x1=src->x1;if(src->y1<dst->y1)dst->y1=src->y1;
- if(src->x2>dst->x2)dst->x2=src->x2;if(src->y2>dst->y2)dst->y2;
+ if(src->x1<dst->x1)dst->x1=src->x1;
+ if(src->y1<dst->y1)dst->y1=src->y1;
+ if(src->x2>dst->x2)dst->x2=src->x2;
+ if(src->y2>dst->y2)dst->y2=src->y2;
 }
 static unsigned sense_weather_group(unsigned kind){
  switch(kind){case SENSE_RAIN:case SENSE_SNOW:case SENSE_GLASS:return 1;
