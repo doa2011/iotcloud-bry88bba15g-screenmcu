@@ -92,7 +92,9 @@ static bool weather_performance_reply(screen_runtime *s,const uint8_t *request,u
  uint8_t out[SCREEN_WEATHER_PERFORMANCE_STATUS_BYTES]={SCREEN_MSG_WEATHER_PERFORMANCE_STATUS,1,status,v->mode,v->complexity,(uint8_t)v->interval_ms,(uint8_t)(v->interval_ms>>8),(uint8_t)stats.effective_interval_ms,(uint8_t)(stats.effective_interval_ms>>8)};
  scene_put32(out+12,scene_u32(request+8));scene_put32(out+16,stats.draw_calls);scene_put32(out+20,stats.draw_total_us);scene_put32(out+24,stats.draw_max_us);scene_put32(out+28,stats.draw_pixels);
  char wire[160];size_t n=screen_link_encode(wire,sizeof(wire),s->caps.session,s->tx_sequence+1,out,sizeof(out));
- if(!n||!s->send(s->context,wire,n))return false;++s->tx_sequence;return true;
+ if(!n||!s->send(s->context,wire,n))return false;
+ ++s->tx_sequence;
+ return true;
 }
 static void receive(void *context, const char *line, size_t length) {
   screen_runtime *s = context;
