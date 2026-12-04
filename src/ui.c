@@ -1731,6 +1731,7 @@ static unsigned album_transition_local(uint32_t elapsed,unsigned delay,unsigned 
   return t*1000u/duration;
 }
 static void album_transition_tick(lv_timer_t *timer) {
+  (void)timer;
   if(!album_layer||!album_fx.duration_ms){album_transition_abort();return;}
   uint32_t elapsed=lv_tick_get()-album_fx.started;
   unsigned p=elapsed>=album_fx.duration_ms?1000u:elapsed*1000u/album_fx.duration_ms;
