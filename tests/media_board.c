@@ -102,7 +102,7 @@ int main(void) {
   assert(media_board_status(status,sizeof(status))==legacy+MEDIA_ALBUM_MODE_STATUS_BYTES);
   assert(status[legacy+16]==1 && status[legacy+17]==7 && status[legacy+18]==30);
   assert(status[legacy+19]==ALBUM_TRANSITION_CROSSFADE);
-  assert((status[legacy+20]|unsigned(status[legacy+21])<<8)==300);
+  assert((status[legacy+20]|(unsigned)status[legacy+21]<<8)==300);
   media_board_packet(NULL,MEDIA_LINK,guard.session,16,ping,sizeof(ping));
   assert(media_board_status(status,sizeof(status))==legacy);
 }
