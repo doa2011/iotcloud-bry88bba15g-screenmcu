@@ -569,7 +569,7 @@ static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h,bool
                        top+tile_h-small_h,small,small_h,ss,&clock_font,256);
     if(!top_date)clock_home.date=label(c,12,0,220,40,"",&zh32,wc(3));
   }
-  bool animate=!m->asleep&&!m->ota&&!media.album.active;
+  bool animate=!m->ota&&!media.album.active;
   clock_panel_set(&clock_home.panel[0],hh,animate);
   clock_panel_set(&clock_home.panel[1],mm,animate);
   clock_panel_set(&clock_home.panel[2],ss,animate);
@@ -1551,10 +1551,10 @@ static void sense_weather_tick(lv_timer_t *timer){
  (void)timer;sense_weather_prefetch();uint32_t previous=sense_weather_ui.frame;sense_weather_ui.frame=now;sense_weather_invalidate(previous,now);
 }
 static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
-  if(m->page!=0||m->asleep||m->ota||media.album.active||media_current(&media)||
+  if(m->page!=0||m->ota||media.album.active||media_current(&media)||
       !m->weather.valid||m->weather.expired)return sense_weather_stop();
   /* Full-screen foreground is exclusive to the default Sense home.
-   * Custom layouts, notifications, album, sleep and OTA keep their own surface. */
+   * Custom layouts, notifications, album and OTA keep their own surface. */
   bool clock=false,weather=false;
   for(unsigned i=0;i<m->scene.count;i++){
     const scene_item *it=&m->scene.item[i];
@@ -1625,6 +1625,9 @@ static bool native_album_visible(const screen_model *m) {
          !media_current(&media) && !media.suspended && !m->ota;
 }
 bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_lit) {
+  /* Sleep is a policy/input state, not a rendering state. Only the actual
+   * backlight going dark may suspend the visible UI; OTA remains independent. */
+  if(!backlight_lit&&!m->ota){clock_home_finish();sense_weather_stop();return false;}
   english=m->appearance.language==1;
   unsigned sprite_scene=m->weather.icon?m->weather.icon:weather_kind(m->weather.text);
   sense_assets_select(sprite_scene|(m->page<<8)|(sense_night(m)?65536u:0));
@@ -1636,12 +1639,7 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   static lv_obj_t *album_layer,*album_image;
   static uint32_t album_crc;
   lv_obj_t *root=lv_scr_act();
-  /* A dimmed screen is still visible. Keep native album frames and removal
-   * of a previously rendered album layer current without waking the screen,
-   * changing its brightness, or resuming other sleeping UI updates. */
-  if(m->asleep||m->ota||media.album.active||m->page!=0){clock_home_finish();sense_weather_stop();}
-  if(m->asleep&&!m->ota && !(backlight_lit && (media.album.active || m->page==5) &&
-       (native_album_visible(m)||album_layer)))return false;
+  if(m->ota||media.album.active||m->page!=0){clock_home_finish();sense_weather_stop();}
   uint64_t hash=structure_hash(m);
   bool rebuild=!have||hash!=previous||!lv_obj_get_child_cnt(root),changed=rebuild;
   if(rebuild){previous=hash;have=true;clock_home_reset();sense_weather_stop();lv_obj_clean(root);memset(visible,0,sizeof(visible));album_layer=album_image=NULL;}
@@ -1753,5 +1751,5 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
 }
 
 bool screen_ui(const screen_model *m,uint32_t now,bool demo) {
-  return screen_ui_lit(m,now,demo,false);
+  return screen_ui_lit(m,now,demo,!m->asleep||m->ota);
 }
