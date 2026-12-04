@@ -62,7 +62,8 @@ static bool sense_preview_request(screen_runtime *s,const uint8_t *p,size_t n){
  if(p[2]==2)sense_preview_stop(s);
  if(p[2]==1){
   if(s->model.ota||font_bank.active||wallpaper.active||sense_install_busy()||
-     media.active||media.album.active||media_current(&media)||s->model.asleep||s->model.page!=0)status=1;
+     media.active||media.album.active||media_current(&media)||
+      (s->display.configured ? s->display.target==0 : s->model.asleep)||s->model.page!=0)status=1;
   else {
    if(!s->sense_preview)s->sense_real_weather=s->model.weather;
    static const uint8_t icons[]={0,1,2,3,4,4,5,1,6};
