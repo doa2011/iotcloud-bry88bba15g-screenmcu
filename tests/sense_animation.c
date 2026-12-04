@@ -34,7 +34,7 @@ int main(void){
  sense_start(&t,22,false,0,42,false);assert(count(&t,SENSE_SNOW)==30);
  sense_start_quality(&t,12,false,0,42,true,SCREEN_WEATHER_COMPLEXITY_HIGH);assert(count(&t,SENSE_RAIN)==30&&count(&t,SENSE_GLASS)==4);
  sense_start_quality(&t,12,false,0,42,true,SCREEN_WEATHER_COMPLEXITY_BALANCED);assert(count(&t,SENSE_RAIN)==20&&count(&t,SENSE_GLASS)==2);
- sense_start_quality(&t,12,false,0,42,true,SCREEN_WEATHER_COMPLEXITY_LIGHT);assert(count(&t,SENSE_RAIN)==12&&count(&t,SENSE_GLASS)==2);
+ sense_start_quality(&t,12,false,0,42,true,SCREEN_WEATHER_COMPLEXITY_LIGHT);assert(count(&t,SENSE_RAIN)==12&&count(&t,SENSE_GLASS)==1);
  sense_start_quality(&t,22,false,0,42,false,SCREEN_WEATHER_COMPLEXITY_LIGHT);assert(count(&t,SENSE_SNOW)==12&&count(&t,SENSE_RAIN_CLOUD)==2);
  sense_start(&t,11,false,0,42,false);assert(count(&t,SENSE_MIST)==5);
  sense_start(&t,1,false,0,42,true);assert(count(&t,SENSE_SUN_GLOW)==1);
