@@ -5,12 +5,12 @@
 void album_policy_default(album_policy *p) {
   *p=(album_policy){.above_schedule=true,.brightness=30,
     .exit_mask=ALBUM_EXIT_DOUBLE|ALBUM_EXIT_MANUAL_PAGE,
-    .external_minutes=0,.battery_minutes=5};
+    .external_minutes=0,.battery_minutes=5,.transition=ALBUM_TRANSITION_CROSSFADE,.transition_ms=300};
 }
 bool album_policy_valid(const album_policy *p) {
   return p && p->brightness>=1 && p->brightness<=100 &&
     p->external_minutes<=1440 && p->battery_minutes<=1440 &&
-    !(p->exit_mask & ~(ALBUM_EXIT_SINGLE|ALBUM_EXIT_DOUBLE|ALBUM_EXIT_MANUAL_PAGE));
+    !(p->exit_mask & ~(ALBUM_EXIT_SINGLE|ALBUM_EXIT_DOUBLE|ALBUM_EXIT_MANUAL_PAGE)) &&\n    p->transition<=ALBUM_TRANSITION_RANDOM && p->transition_ms>=100 && p->transition_ms<=1500;
 }
 void album_mode_init(album_mode *m) {
   memset(m,0,sizeof(*m));
@@ -95,4 +95,19 @@ album_view album_mode_step(album_mode *m,uint32_t now,bool battery,bool schedule
 unsigned album_mode_brightness(const album_mode *m,album_view view,unsigned ceiling) {
   if(view!=ALBUM_VISIBLE)return 0;
   return m->policy.brightness<ceiling?m->policy.brightness:ceiling;
+}
+
+uint8_t album_mode_choose_transition(album_mode *m,uint32_t seed) {
+  if(!m)return ALBUM_TRANSITION_NONE;
+  unsigned effect=m->policy.transition;
+  if(effect==ALBUM_TRANSITION_RANDOM) {
+    uint32_t x=seed ^ m->random_state ^ 0x9e3779b9u;
+    x^=x<<13;x^=x>>17;x^=x<<5;
+    if(!x)x=0x6d2b79f5u;
+    m->random_state=x;
+    effect=1u+(x%ALBUM_TRANSITION_COUNT);
+    if(effect==m->last_transition)effect=1u+(effect%ALBUM_TRANSITION_COUNT);
+  }
+  m->last_transition=(uint8_t)effect;
+  return (uint8_t)effect;
 }
