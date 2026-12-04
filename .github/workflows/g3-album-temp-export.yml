@@ -1,0 +1,29 @@
+name: Export temporary G3 album MCU candidate
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/g3-album-temp-export.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: g3-album-temp-export-mcu
+  cancel-in-progress: false
+jobs:
+  export:
+    if: contains(github.event.head_commit.message, '[g3-album-temp-export]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Export exact successful MCU CI artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPORT_KIND: mcu
+          EXPORT_BRANCH: feature/g3-album-transitions-20261204
+          EXPORT_WORKFLOW: test.yml
+          EXPORT_ARTIFACT: screen-mcu-firmware
+          SOURCE_RUN_ID: '47369405279'
+        run: python3 tools/g3_dev_export.py
