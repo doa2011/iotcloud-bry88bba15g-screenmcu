@@ -1398,6 +1398,9 @@ static bool sense_weather_full_kind(unsigned kind){
 static uint32_t sense_weather_area_pixels(const lv_area_t *a){
  uint32_t w=(uint32_t)lv_area_get_width(a),h=(uint32_t)lv_area_get_height(a);return w*h;
 }
+static bool sense_weather_bounds_changed(const lv_area_t *a,const lv_area_t *b){
+ return a->x1!=b->x1||a->y1!=b->y1||a->x2!=b->x2||a->y2!=b->y2;
+}
 /* Cache one pose and transformed bound per particle per animation tick.
  * LVGL can draw the same overlay in several strips; those callbacks no longer
  * resample timelines or redo asset lookup/geometry for every strip. */
@@ -1412,7 +1415,7 @@ static void sense_weather_invalidate(void){
   if(!was&&!is)continue;
   unsigned old_kind=was?sense_weather_ui.cached_kind[i]:0;
   unsigned new_kind=is?sense_weather_ui.timeline.tracks[i].kind:0;
-  if(was&&is&&old_kind==new_kind&&!sense_pose_changed(&sense_weather_ui.poses[i],&sense_weather_ui.next_poses[i]))continue;
+  if(was&&is&&old_kind==new_kind&&!sense_pose_changed(&sense_weather_ui.poses[i],&sense_weather_ui.next_poses[i])&&!sense_weather_bounds_changed(&sense_weather_ui.bounds[i],&sense_weather_ui.next_bounds[i]))continue;
   if((was&&sense_weather_full_kind(old_kind))||(is&&sense_weather_full_kind(new_kind))){full=true;continue;}
   lv_area_t dirty={0};
   if(was)dirty=sense_weather_ui.bounds[i];
@@ -1597,6 +1600,7 @@ static void sense_weather_tick(lv_timer_t *timer){
   if(elapsed<sense_weather_ui.end+2000u){lv_obj_add_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);return;}
   sense_start_quality(&sense_weather_ui.timeline,(uint8_t)(sense_weather_ui.key&255u),(sense_weather_ui.key&256u)!=0,now,(uint16_t)now,true,sense_weather_ui.complexity);
   sense_weather_set_end();
+  sense_assets_tracks(sense_weather_ui.timeline.count);
   lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);
  }
  (void)timer;sense_weather_prefetch();sense_weather_prepare_frame(now);
@@ -1641,6 +1645,7 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
         uint32_t start=sense_weather_ui.timeline.start;
         sense_start_quality(&sense_weather_ui.timeline,(uint8_t)(sense_weather_ui.key&255u),(sense_weather_ui.key&256u)!=0,start,(uint16_t)start,true,sense_weather_ui.complexity);
         sense_weather_set_end();
+        sense_assets_tracks(sense_weather_ui.timeline.count);
       }
       lv_timer_set_period(sense_weather_ui.timer,sense_weather_ui.interval_ms);
       sense_weather_perf_effective(sense_weather_ui.interval_ms,sense_weather_ui.complexity);
