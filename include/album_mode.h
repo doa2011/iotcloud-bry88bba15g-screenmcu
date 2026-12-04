@@ -5,6 +5,15 @@
 
 /* A dedicated media view, not an index into the editable scene array. */
 enum { ALBUM_EXIT_SINGLE=1, ALBUM_EXIT_DOUBLE=2, ALBUM_EXIT_MANUAL_PAGE=4 };
+enum {
+  ALBUM_TRANSITION_NONE=0, ALBUM_TRANSITION_CROSSFADE=1,
+  ALBUM_TRANSITION_SLIDE_LEFT=2, ALBUM_TRANSITION_SLIDE_UP=3,
+  ALBUM_TRANSITION_WIPE_LEFT=4, ALBUM_TRANSITION_WIPE_DOWN=5,
+  ALBUM_TRANSITION_BLINDS=6, ALBUM_TRANSITION_CHECKERBOARD=7,
+  ALBUM_TRANSITION_CENTER_OUT=8, ALBUM_TRANSITION_EDGE_IN=9,
+  ALBUM_TRANSITION_ZOOM_FADE=10, ALBUM_TRANSITION_RANDOM=11,
+  ALBUM_TRANSITION_COUNT=10
+};
 typedef enum {
   ALBUM_INACTIVE, ALBUM_VISIBLE, ALBUM_IDLE_OFF,
   ALBUM_SCHEDULE_OFF, ALBUM_OTA_BLOCKED
@@ -36,4 +45,4 @@ unsigned album_mode_button(album_mode *, uint32_t now, bool down, bool released,
                            bool wake_only, bool blocked);
 album_view album_mode_step(album_mode *, uint32_t now, bool battery,
                            bool scheduled_off, bool ota);
-unsigned album_mode_brightness(const album_mode *, album_view, unsigned ceiling);
+unsigned album_mode_brightness(const album_mode *, album_view, unsigned ceiling);\nuint8_t album_mode_choose_transition(album_mode *, uint32_t seed);
