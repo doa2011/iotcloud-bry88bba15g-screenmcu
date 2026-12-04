@@ -48,4 +48,5 @@ unsigned album_mode_button(album_mode *, uint32_t now, bool down, bool released,
                            bool wake_only, bool blocked);
 album_view album_mode_step(album_mode *, uint32_t now, bool battery,
                            bool scheduled_off, bool ota);
-unsigned album_mode_brightness(const album_mode *, album_view, unsigned ceiling);\nuint8_t album_mode_choose_transition(album_mode *, uint32_t seed);
+unsigned album_mode_brightness(const album_mode *, album_view, unsigned ceiling);
+uint8_t album_mode_choose_transition(album_mode *, uint32_t seed);
