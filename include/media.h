@@ -24,14 +24,19 @@ typedef struct {
   unsigned history_next;
   uint32_t active, revision, decoded, decode_errors, pixel_crc, now, last_tick;
   uint32_t last_push_id, source_error;
-  uint32_t album_id, decoded_id, previous_pixel_crc;\n  uint8_t transition_effect;\n  uint16_t transition_duration_ms;\n  bool transition_pending;
+  uint32_t album_id, decoded_id, previous_pixel_crc;
+  uint8_t transition_effect;
+  uint16_t transition_duration_ms;
+  bool transition_pending;
   album_mode album;
   album_view album_view_state;
   uint16_t width, height;
   bool presented, suspended, parked, source_ready;
   bool tap_pending, tap_page;
   uint32_t tap_at, tap_target;
-  uint16_t pixels[MEDIA_WIDTH_MAX * 864u] __attribute__((aligned(64)));\n  /* Retain the last fully presented album image while the next JPEG decodes. */\n  uint16_t previous_pixels[MEDIA_WIDTH_MAX * 864u] __attribute__((aligned(64)));
+  uint16_t pixels[MEDIA_WIDTH_MAX * 864u] __attribute__((aligned(64)));
+  /* Retain the last fully presented album image while the next JPEG decodes. */
+  uint16_t previous_pixels[MEDIA_WIDTH_MAX * 864u] __attribute__((aligned(64)));
   media_decode_fn decode;
   void *context;
 } screen_media;
