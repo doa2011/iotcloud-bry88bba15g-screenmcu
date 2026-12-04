@@ -29,6 +29,20 @@ static const appearance_item *custom;
 static bool have_wallpaper;
 static lv_obj_t *box(lv_obj_t *,int,int,int,int,unsigned,int);
 static lv_img_dsc_t media_image_descriptor,stream_image_descriptor,album_image_descriptor;
+static lv_img_dsc_t album_old_descriptor,album_new_descriptor;
+static lv_obj_t *album_layer,*album_image;
+static uint32_t album_crc;
+typedef struct {
+  lv_timer_t *timer;
+  lv_obj_t *old_clip,*old_image,*new_clip,*new_image;
+  lv_obj_t *parts[32];
+  int16_t part_size[32];
+  uint16_t part_delay[32];
+  uint8_t part_count,effect;
+  uint16_t duration_ms;
+  uint32_t started;
+} album_transition_ui;
+static album_transition_ui album_fx;
 static void picture_cover(lv_event_t *event) {
   lv_cover_check_info_t *info=lv_event_get_param(event);
   if(info->res==LV_COVER_RES_MASKED)return;
@@ -1682,6 +1696,164 @@ static bool native_album_visible(const screen_model *m) {
   return (media.album.active || m->page==5) && media.album_id && media.decoded_id==media.album_id &&
          !media_current(&media) && !media.suspended && !m->ota;
 }
+static lv_obj_t *album_image_clip(lv_obj_t *parent,const lv_img_dsc_t *descriptor,
+                                  int x,int y,int w,int h,int image_x,int image_y) {
+  lv_obj_t *clip=box(parent,x,y,w,h,0,0);
+  lv_obj_set_style_bg_opa(clip,LV_OPA_TRANSP,0);
+  lv_obj_clear_flag(clip,LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *image=lv_img_create(clip);
+  lv_img_set_src(image,descriptor);
+  lv_img_set_antialias(image,false);
+  lv_obj_set_pos(image,image_x,image_y);
+  lv_obj_clear_flag(image,LV_OBJ_FLAG_CLICKABLE);
+  return clip;
+}
+static void album_transition_abort(void) {
+  if(album_fx.timer){lv_timer_del(album_fx.timer);album_fx.timer=NULL;}
+  if(album_layer){lv_obj_del(album_layer);album_layer=NULL;}
+  album_image=NULL;
+  memset(&album_fx,0,sizeof(album_fx));
+}
+static void album_transition_finish(void) {
+  if(album_fx.timer){lv_timer_del(album_fx.timer);album_fx.timer=NULL;}
+  if(album_layer) {
+    lv_obj_clean(album_layer);
+    album_image=picture(album_layer,&album_image_descriptor,media.pixels,480,854,0,0,480,854,false);
+  }
+  album_crc=media.pixel_crc;
+  media.transition_pending=false;
+  memset(&album_fx,0,sizeof(album_fx));
+}
+static unsigned album_transition_local(uint32_t elapsed,unsigned delay,unsigned duration) {
+  if(elapsed<=delay)return 0;
+  unsigned t=elapsed-delay;
+  if(t>=duration)return 1000;
+  return t*1000u/duration;
+}
+static void album_transition_tick(lv_timer_t *timer) {
+  if(!album_layer||!album_fx.duration_ms){album_transition_abort();return;}
+  uint32_t elapsed=lv_tick_get()-album_fx.started;
+  unsigned p=elapsed>=album_fx.duration_ms?1000u:elapsed*1000u/album_fx.duration_ms;
+  switch(album_fx.effect) {
+    case ALBUM_TRANSITION_CROSSFADE:
+      lv_obj_set_style_opa(album_fx.new_clip,(lv_opa_t)(p*255u/1000u),0);
+      break;
+    case ALBUM_TRANSITION_SLIDE_LEFT:
+      lv_obj_set_pos(album_fx.new_image,(int)(480u*(1000u-p)/1000u),0);
+      break;
+    case ALBUM_TRANSITION_SLIDE_UP:
+      lv_obj_set_pos(album_fx.new_image,0,(int)(854u*(1000u-p)/1000u));
+      break;
+    case ALBUM_TRANSITION_WIPE_LEFT:
+      lv_obj_set_width(album_fx.new_clip,(int)(480u*p/1000u));
+      break;
+    case ALBUM_TRANSITION_WIPE_DOWN:
+      lv_obj_set_height(album_fx.new_clip,(int)(854u*p/1000u));
+      break;
+    case ALBUM_TRANSITION_BLINDS:
+    case ALBUM_TRANSITION_CHECKERBOARD:
+      for(unsigned i=0;i<album_fx.part_count;i++) {
+        unsigned q=album_transition_local(elapsed,album_fx.part_delay[i],album_fx.duration_ms);
+        if(album_fx.effect==ALBUM_TRANSITION_BLINDS)
+          lv_obj_set_height(album_fx.parts[i],(int)(album_fx.part_size[i]*q/1000u));
+        else
+          lv_obj_set_style_opa(album_fx.parts[i],(lv_opa_t)(q*255u/1000u),0);
+      }
+      break;
+    case ALBUM_TRANSITION_CENTER_OUT: {
+      int w=(int)(480u*p/1000u),h=(int)(854u*p/1000u);
+      int x=(480-w)/2,y=(854-h)/2;
+      lv_obj_set_pos(album_fx.new_clip,x,y);lv_obj_set_size(album_fx.new_clip,w,h);
+      lv_obj_set_pos(album_fx.new_image,-x,-y);
+      break;
+    }
+    case ALBUM_TRANSITION_EDGE_IN: {
+      int w=(int)(480u*(1000u-p)/1000u),h=(int)(854u*(1000u-p)/1000u);
+      int x=(480-w)/2,y=(854-h)/2;
+      lv_obj_set_pos(album_fx.old_clip,x,y);lv_obj_set_size(album_fx.old_clip,w,h);
+      lv_obj_set_pos(album_fx.old_image,-x,-y);
+      break;
+    }
+    case ALBUM_TRANSITION_ZOOM_FADE:
+      lv_img_set_zoom(album_fx.new_image,(uint16_t)(230u+26u*p/1000u));
+      lv_obj_set_style_opa(album_fx.new_clip,(lv_opa_t)(p*255u/1000u),0);
+      break;
+    default:
+      album_transition_finish();return;
+  }
+  if(elapsed>=album_fx.duration_ms) {
+    unsigned tail=0;
+    for(unsigned i=0;i<album_fx.part_count;i++)
+      if(album_fx.part_delay[i]>tail)tail=album_fx.part_delay[i];
+    if(elapsed>=album_fx.duration_ms+tail)album_transition_finish();
+  }
+}
+static bool album_transition_start(lv_obj_t *root) {
+  unsigned effect=media.transition_effect;
+  if(effect<ALBUM_TRANSITION_CROSSFADE||effect>ALBUM_TRANSITION_ZOOM_FADE)return false;
+  album_transition_abort();
+  album_layer=box(root,0,0,480,854,0,0);
+  album_old_descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=480,.h=854},
+      .data_size=480u*854u*2u,.data=(const uint8_t *)media.previous_pixels};
+  album_new_descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=480,.h=854},
+      .data_size=480u*854u*2u,.data=(const uint8_t *)media.pixels};
+  album_fx.effect=(uint8_t)effect;
+  album_fx.duration_ms=media.transition_duration_ms?media.transition_duration_ms:300;
+  album_fx.started=lv_tick_get();
+  if(effect==ALBUM_TRANSITION_EDGE_IN) {
+    album_fx.new_clip=album_image_clip(album_layer,&album_new_descriptor,0,0,480,854,0,0);
+    album_fx.new_image=lv_obj_get_child(album_fx.new_clip,0);
+    album_fx.old_clip=album_image_clip(album_layer,&album_old_descriptor,0,0,480,854,0,0);
+    album_fx.old_image=lv_obj_get_child(album_fx.old_clip,0);
+  } else {
+    album_fx.old_clip=album_image_clip(album_layer,&album_old_descriptor,0,0,480,854,0,0);
+    album_fx.old_image=lv_obj_get_child(album_fx.old_clip,0);
+    if(effect==ALBUM_TRANSITION_BLINDS) {
+      const unsigned strips=8;
+      for(unsigned i=0;i<strips;i++) {
+        int y=(int)(854u*i/strips),h=(int)(854u*(i+1)/strips)-y;
+        lv_obj_t *clip=album_image_clip(album_layer,&album_new_descriptor,0,y,480,0,0,-y);
+        album_fx.parts[i]=clip;album_fx.part_size[i]=(int16_t)h;
+        album_fx.part_delay[i]=(uint16_t)(i*24u);
+      }
+      album_fx.part_count=strips;
+      album_fx.new_image=lv_obj_get_child(album_fx.parts[0],0);
+      album_fx.new_clip=album_fx.parts[0];
+    } else if(effect==ALBUM_TRANSITION_CHECKERBOARD) {
+      const unsigned cols=4,rows=6,total=cols*rows;
+      for(unsigned i=0;i<total;i++) {
+        unsigned col=i%cols,row=i/cols;
+        int x=(int)(480u*col/cols),y=(int)(854u*row/rows);
+        int w=(int)(480u*(col+1)/cols)-x,h=(int)(854u*(row+1)/rows)-y;
+        lv_obj_t *clip=album_image_clip(album_layer,&album_new_descriptor,x,y,w,h,-x,-y);
+        lv_obj_set_style_opa(clip,LV_OPA_TRANSP,0);
+        album_fx.parts[i]=clip;album_fx.part_delay[i]=(uint16_t)(((i*7u)%total)*12u);
+      }
+      album_fx.part_count=total;
+      album_fx.new_clip=album_fx.parts[0];album_fx.new_image=lv_obj_get_child(album_fx.new_clip,0);
+    } else {
+      int w=480,h=854,x=0,y=0,ix=0,iy=0;
+      if(effect==ALBUM_TRANSITION_CENTER_OUT){w=0;h=0;x=240;y=427;ix=-240;iy=-427;}
+      if(effect==ALBUM_TRANSITION_WIPE_LEFT)w=0;
+      if(effect==ALBUM_TRANSITION_WIPE_DOWN)h=0;
+      if(effect==ALBUM_TRANSITION_SLIDE_LEFT)ix=480;
+      if(effect==ALBUM_TRANSITION_SLIDE_UP)iy=854;
+      album_fx.new_clip=album_image_clip(album_layer,&album_new_descriptor,x,y,w,h,ix,iy);
+      album_fx.new_image=lv_obj_get_child(album_fx.new_clip,0);
+      if(effect==ALBUM_TRANSITION_CROSSFADE||effect==ALBUM_TRANSITION_ZOOM_FADE)
+        lv_obj_set_style_opa(album_fx.new_clip,LV_OPA_TRANSP,0);
+      if(effect==ALBUM_TRANSITION_ZOOM_FADE)lv_img_set_zoom(album_fx.new_image,230);
+    }
+  }
+  album_image=album_fx.new_image;
+  album_crc=media.pixel_crc;
+  media.transition_pending=false;
+  album_fx.timer=lv_timer_create(album_transition_tick,20,NULL);
+  if(!album_fx.timer){album_transition_finish();return false;}
+  album_transition_tick(album_fx.timer);
+  return true;
+}
+
 bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_lit) {
   /* Sleep is a policy/input state, not a rendering state. Only the actual
    * backlight going dark may suspend the visible UI; OTA remains independent. */
@@ -1694,13 +1866,11 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   static lv_obj_t *network,*battery_fill,*charging,*header_date;
   static bool network_on,battery_valid,battery_charging;
   static unsigned battery_percent;
-  static lv_obj_t *album_layer,*album_image;
-  static uint32_t album_crc;
   lv_obj_t *root=lv_scr_act();
   if(m->ota||media.album.active||m->page!=0){clock_home_finish();sense_weather_stop();}
   uint64_t hash=structure_hash(m);
   bool rebuild=!have||hash!=previous||!lv_obj_get_child_cnt(root),changed=rebuild;
-  if(rebuild){previous=hash;have=true;clock_home_reset();sense_weather_stop();lv_obj_clean(root);memset(visible,0,sizeof(visible));album_layer=album_image=NULL;}
+  if(rebuild){previous=hash;have=true;clock_home_reset();sense_weather_stop();album_transition_abort();lv_obj_clean(root);memset(visible,0,sizeof(visible));album_layer=album_image=NULL;}
   appearance=&m->appearance;custom=NULL;
   BG=appearance_color(appearance,AP_CANVAS);CARD=appearance_color(appearance,AP_BACKGROUND);
   INK=appearance_color(appearance,AP_VALUE);MUTED=appearance_color(appearance,AP_UNIT);GRID=appearance_color(appearance,AP_LINE);
@@ -1789,9 +1959,17 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   bool album_wait=media.album.active && !media.album_id && !notice && !media.suspended && !m->ota;
   if (album_frame || album_wait) {
     if (album_layer && (!!album_image != album_frame)) {
-      lv_obj_del(album_layer);album_layer=album_image=NULL;changed=true;
+      album_transition_abort();changed=true;
     }
-    if (!album_layer) {
+    if(album_frame && media.transition_pending) {
+      if(album_transition_start(root))changed=true;
+      else {
+        album_transition_abort();
+        album_layer=box(root,0,0,480,854,0,0);
+        album_image=picture(album_layer,&album_image_descriptor,media.pixels,480,854,0,0,480,854,false);
+        album_crc=media.pixel_crc;media.transition_pending=false;changed=true;
+      }
+    } else if (!album_layer) {
       album_layer=box(root,0,0,480,854,0,0);
       if(album_frame)album_image=picture(album_layer,&album_image_descriptor,media.pixels,480,854,0,0,480,854,false);
       else label(album_layer,20,384,440,80,english?"Photo album":"电子相册",&zh32,0xffffff);
@@ -1801,7 +1979,7 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
       lv_obj_invalidate(album_image);changed=true;
     }
   } else if (album_layer) {
-    lv_obj_del(album_layer);album_layer=album_image=NULL;changed=true;
+    album_transition_abort();changed=true;
   }
   changed=sense_weather_update(root,m)||changed;
   changed=notification_ui(root,m,rebuild)||changed;
