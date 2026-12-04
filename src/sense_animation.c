@@ -30,14 +30,15 @@ static void add(sense_timeline *t,unsigned kind,unsigned count,unsigned seed) {
   }
  }
 }
-static unsigned density_count(unsigned count,unsigned complexity){
+static unsigned density_count(unsigned count,unsigned complexity,unsigned kind){
  static const uint8_t percent[]={100,67,40};
  if(complexity>SCREEN_WEATHER_COMPLEXITY_LIGHT)complexity=SCREEN_WEATHER_COMPLEXITY_BALANCED;
- unsigned n=(count*percent[complexity]+99u)/100u;
+ unsigned pct=complexity==SCREEN_WEATHER_COMPLEXITY_BALANCED&&kind==SENSE_STAR?75u:percent[complexity];
+ unsigned n=count*pct/100u;
  return count&&!n?1u:n;
 }
 static void add_density(sense_timeline *t,unsigned kind,unsigned count,unsigned seed,unsigned complexity){
- add(t,kind,density_count(count,complexity),seed);
+ add(t,kind,density_count(count,complexity,kind),seed);
 }
 void sense_start_quality(sense_timeline *t,uint8_t code,bool frost,uint32_t now,uint16_t seed,bool wiper,unsigned complexity){
  memset(t,0,sizeof(*t));t->start=now;
