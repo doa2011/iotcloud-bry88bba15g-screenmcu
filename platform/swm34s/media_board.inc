@@ -83,7 +83,11 @@ static void media_board_packet(void *ctx, unsigned channel, uint32_t session,
       media_board_send(MEDIA_LINK, sequence, reply, bytes);
       return;
     }
-    if (p[0] == MEDIA_BAUD && n == 5 && !normal_ready && !maintenance.state &&
+    // Allow a live baud change after normal startup, but only while the
+    // current binary link is healthy. Before normal_ready, retain the early
+    // boot negotiation path used by the recovery/startup owner.
+    if (p[0] == MEDIA_BAUD && n == 5 &&
+        (!normal_ready || media_link_state.ready) && !maintenance.state &&
         !media_link_state.phase &&
         media_rate_valid(media_u32(p + 1))) {
       media_link_state.pending = media_u32(p + 1);

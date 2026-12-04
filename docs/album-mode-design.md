@@ -85,3 +85,7 @@ it never decodes or scales a photo during the animation. The normal photo is
 kept visible until the next JPEG has decoded successfully. A failed decode
 restores the previous image and does not start a transition. The UI controls
 and settings are persisted by the ESP32 and restored to protocol-v7 MCUs.
+
+
+## Runtime UART baud renegotiation for the album
+The media link now accepts MEDIA_BAUD after normal startup when the current binary link is healthy, while continuing to reject changes during maintenance, an existing baud phase, or a lost link. The MCU still performs the existing BAUD_READY → timed switch → probe echo → BAUD_CONFIRM handshake. This is required when entering dedicated album mode from an already-running 115200 link; ESP32-only retry logic cannot change the MCU UART divider.
