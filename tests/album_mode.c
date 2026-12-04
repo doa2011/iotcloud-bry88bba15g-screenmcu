@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdint.h>
 int main(void) {
-  album_mode m; album_mode_init(&m);
+  album_mode m; album_mode_init(&m);\n  assert(m.policy.transition==ALBUM_TRANSITION_CROSSFADE && m.policy.transition_ms==300);\n  album_policy invalid=m.policy;invalid.transition=12;assert(!album_policy_valid(&invalid));\n  invalid=m.policy;invalid.transition_ms=99;assert(!album_policy_valid(&invalid));\n  m.policy.transition=ALBUM_TRANSITION_RANDOM;\n  unsigned last=0;for(unsigned i=0;i<40;i++){unsigned next=album_mode_choose_transition(&m,0x12345678u+i);assert(next>=1&&next<=ALBUM_TRANSITION_COUNT&&next!=last);last=next;}\n  m.policy.transition=ALBUM_TRANSITION_CROSSFADE;assert(album_mode_choose_transition(&m,1)==ALBUM_TRANSITION_CROSSFADE);
   assert(album_mode_step(&m,0,false,true,false)==ALBUM_INACTIVE);
   assert(!album_mode_start(&m,0,12,0));
   assert(album_mode_start(&m,11,12,100));
