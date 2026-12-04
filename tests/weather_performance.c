@@ -16,6 +16,7 @@ int main(void){
  assert(session==s.caps.session&&seq==1&&n==SCREEN_WEATHER_PERFORMANCE_STATUS_BYTES&&reply[0]==SCREEN_MSG_WEATHER_PERFORMANCE_STATUS&&reply[2]==0);
  assert(scene_u32(reply+12)==0x10203040&&reply[3]==SCREEN_WEATHER_PERFORMANCE_MANUAL&&reply[4]==SCREEN_WEATHER_COMPLEXITY_LIGHT);
  assert((reply[5]|reply[6]<<8)==66&&s.model.weather_performance.interval_ms==66);
+ assert(reply[32]==0&&reply[33]==0&&reply[34]==0&&scene_u32(reply+36)==0);
  send_request(&s,SCREEN_WEATHER_PERFORMANCE_GET,0,0,0,0x10203041);n=sizeof(reply);decode_reply(reply,&n,&session,&seq);
  assert(n==SCREEN_WEATHER_PERFORMANCE_STATUS_BYTES&&reply[2]==0&&scene_u32(reply+12)==0x10203041&&reply[3]==SCREEN_WEATHER_PERFORMANCE_MANUAL);
  uint8_t invalid[SCREEN_WEATHER_PERFORMANCE_REQUEST_BYTES]={SCREEN_MSG_WEATHER_PERFORMANCE,1,SCREEN_WEATHER_PERFORMANCE_SET,SCREEN_WEATHER_PERFORMANCE_MANUAL,SCREEN_WEATHER_COMPLEXITY_HIGH,20,0,0};

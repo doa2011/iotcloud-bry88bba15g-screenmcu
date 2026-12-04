@@ -30,26 +30,38 @@ static void add(sense_timeline *t,unsigned kind,unsigned count,unsigned seed) {
   }
  }
 }
-void sense_start(sense_timeline *t,uint8_t code,bool frost,uint32_t now,uint16_t seed,bool wiper){
+static unsigned density_count(unsigned count,unsigned complexity){
+ static const uint8_t percent[]={100,67,40};
+ if(complexity>SCREEN_WEATHER_COMPLEXITY_LIGHT)complexity=SCREEN_WEATHER_COMPLEXITY_BALANCED;
+ unsigned n=(count*percent[complexity]+99u)/100u;
+ return count&&!n?1u:n;
+}
+static void add_density(sense_timeline *t,unsigned kind,unsigned count,unsigned seed,unsigned complexity){
+ add(t,kind,density_count(count,complexity),seed);
+}
+void sense_start_quality(sense_timeline *t,uint8_t code,bool frost,uint32_t now,uint16_t seed,bool wiper,unsigned complexity){
  memset(t,0,sizeof(*t));t->start=now;
- /* Prioritize frost tracks so a storm plus frost still fits the fixed pool. */
- if(frost){add(t,SENSE_FROST,1,seed);add(t,SENSE_ICICLE,3,seed);}
+ /* Keep signature scene elements; scale only repeated decorative particles. */
+ if(frost){add(t,SENSE_FROST,1,seed);add_density(t,SENSE_ICICLE,3,seed,complexity);}
  switch(code){
  case 1:add(t,SENSE_SUN_GLOW,1,seed);break;
- case 2:add(t,SENSE_SUN_GLOW,1,seed);add(t,SENSE_CLOUD,3,seed);break;
- case 33:add(t,SENSE_STAR,7,seed);break;
- case 35:add(t,SENSE_STAR,5,seed);add(t,SENSE_CLOUD,3,seed);break;
- case 5:case 11:add(t,SENSE_MIST,5,seed);break;
- case 32:add(t,SENSE_WIND,6,seed);break;
- case 3:case 6:case 7:case 8:case 38:add(t,SENSE_CLOUD,5,seed);break;
+ case 2:add(t,SENSE_SUN_GLOW,1,seed);add_density(t,SENSE_CLOUD,3,seed,complexity);break;
+ case 33:add_density(t,SENSE_STAR,7,seed,complexity);break;
+ case 35:add_density(t,SENSE_STAR,5,seed,complexity);add_density(t,SENSE_CLOUD,3,seed,complexity);break;
+ case 5:case 11:add_density(t,SENSE_MIST,5,seed,complexity);break;
+ case 32:add_density(t,SENSE_WIND,6,seed,complexity);break;
+ case 3:case 6:case 7:case 8:case 38:add_density(t,SENSE_CLOUD,5,seed,complexity);break;
  case 15:case 16:case 17:add(t,SENSE_LIGHTNING,2,seed); /* fall through */
  case 12:case 13:case 14:case 18:
   add(t,SENSE_RAIN_CLOUD,2,seed);if(wiper)add(t,SENSE_WIPER,1,seed);
-  add(t,SENSE_GLASS,4,seed);add(t,SENSE_RAIN,30,seed);break;
+  add_density(t,SENSE_GLASS,4,seed,complexity);add_density(t,SENSE_RAIN,30,seed,complexity);break;
  case 19:case 20:case 21:case 22:case 23:case 24:case 25:
-  add(t,SENSE_RAIN_CLOUD,2,seed);add(t,SENSE_SNOW,30,seed);break;
+  add(t,SENSE_RAIN_CLOUD,2,seed);add_density(t,SENSE_SNOW,30,seed,complexity);break;
  default:break; /* Unknown weather remains static. */
  }
+}
+void sense_start(sense_timeline *t,uint8_t code,bool frost,uint32_t now,uint16_t seed,bool wiper){
+ sense_start_quality(t,code,frost,now,seed,wiper,SCREEN_WEATHER_COMPLEXITY_HIGH);
 }
 static unsigned fade(unsigned n,unsigned duration){return n>=duration?255u:n*255u/duration;}
 bool sense_sample(const sense_timeline *t,unsigned i,uint32_t now,sense_pose *o){
@@ -150,6 +162,7 @@ unsigned sense_cloud_zoom(unsigned width,unsigned height,unsigned area_width,boo
 
 /* Invalidation batching preserves all particles, textures and alpha precision. */
 static sense_weather_perf_stats weather_perf;
+static uint32_t weather_last_frame_ms;
 uint16_t sense_weather_auto_interval(uint16_t current,uint32_t draw_us,uint32_t dirty_pixels,unsigned *stable,unsigned *overload){
  static const uint16_t steps[]={33,40,50,66,80,100};unsigned at=2;
  for(unsigned i=0;i<sizeof(steps)/sizeof(steps[0]);i++)if(steps[i]>=current){at=i;break;}
@@ -160,7 +173,11 @@ uint16_t sense_weather_auto_interval(uint16_t current,uint32_t draw_us,uint32_t 
  else{if(stable)*stable=0;if(overload)*overload=0;}
  return steps[at];
 }
-void sense_weather_perf_reset(void){memset(&weather_perf,0,sizeof(weather_perf));}
+void sense_weather_perf_reset(void){memset(&weather_perf,0,sizeof(weather_perf));weather_last_frame_ms=0;}
 void sense_weather_perf_record(uint32_t draw_us,uint32_t pixels){++weather_perf.draw_calls;weather_perf.draw_total_us+=draw_us;if(draw_us>weather_perf.draw_max_us)weather_perf.draw_max_us=draw_us;weather_perf.draw_pixels+=pixels;}
+void sense_weather_perf_frame(uint32_t now_ms,unsigned active_particles){
+ if(weather_last_frame_ms){uint32_t dt=now_ms-weather_last_frame_ms;if(dt&&dt<=1000u){uint32_t fps=10000u/dt;if(fps>65535u)fps=65535u;weather_perf.actual_fps_x10=weather_perf.actual_fps_x10?(uint16_t)((3u*weather_perf.actual_fps_x10+fps)/4u):(uint16_t)fps;}else if(dt>1000u)weather_perf.actual_fps_x10=0;}
+ weather_last_frame_ms=now_ms;++weather_perf.frames;weather_perf.active_particles=(uint8_t)(active_particles>255u?255u:active_particles);
+}
 void sense_weather_perf_effective(uint16_t interval_ms,unsigned complexity){weather_perf.effective_interval_ms=interval_ms;weather_perf.complexity=(uint8_t)complexity;}
 void sense_weather_perf_get(sense_weather_perf_stats *out){if(out)*out=weather_perf;}

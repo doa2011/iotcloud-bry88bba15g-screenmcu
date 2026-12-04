@@ -91,6 +91,7 @@ static bool weather_performance_reply(screen_runtime *s,const uint8_t *request,u
  sense_weather_perf_stats stats;sense_weather_perf_get(&stats);const screen_weather_performance *v=&s->model.weather_performance;
  uint8_t out[SCREEN_WEATHER_PERFORMANCE_STATUS_BYTES]={SCREEN_MSG_WEATHER_PERFORMANCE_STATUS,1,status,v->mode,v->complexity,(uint8_t)v->interval_ms,(uint8_t)(v->interval_ms>>8),(uint8_t)stats.effective_interval_ms,(uint8_t)(stats.effective_interval_ms>>8)};
  scene_put32(out+12,scene_u32(request+8));scene_put32(out+16,stats.draw_calls);scene_put32(out+20,stats.draw_total_us);scene_put32(out+24,stats.draw_max_us);scene_put32(out+28,stats.draw_pixels);
+  out[32]=(uint8_t)stats.actual_fps_x10;out[33]=(uint8_t)(stats.actual_fps_x10>>8);out[34]=stats.active_particles;scene_put32(out+36,stats.frames);
  char wire[160];size_t n=screen_link_encode(wire,sizeof(wire),s->caps.session,s->tx_sequence+1,out,sizeof(out));
  if(!n||!s->send(s->context,wire,n))return false;
  ++s->tx_sequence;

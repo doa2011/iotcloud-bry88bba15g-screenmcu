@@ -1193,9 +1193,12 @@ static bool notification_ui(lv_obj_t *root,const screen_model *m,bool reset) {
  * LVGL object. Procedural artwork is a fallback until licensed assets load. */
 static struct {
   sense_timeline timeline; lv_obj_t *layer; lv_timer_t *timer;
-  uint32_t end,frame,last_draw_total_us,last_draw_pixels;
+  uint32_t end,frame,last_draw_total_us,last_draw_pixels,frame_id,last_draw_frame_id;
   unsigned key,auto_stable,auto_overload; uint16_t interval_ms;
-  uint8_t mode,complexity; bool played;
+  uint8_t mode,complexity,cached_count,active_particles; bool played;
+  sense_pose poses[SENSE_MAX_TRACKS],next_poses[SENSE_MAX_TRACKS];
+  lv_area_t bounds[SENSE_MAX_TRACKS],next_bounds[SENSE_MAX_TRACKS];
+  uint8_t visible[SENSE_MAX_TRACKS],next_visible[SENSE_MAX_TRACKS],cached_kind[SENSE_MAX_TRACKS];
 } sense_weather_ui;
 static void sense_rect(lv_draw_ctx_t *ctx,int x,int y,int w,int h,
                        unsigned color,unsigned opacity,int radius) {
@@ -1389,29 +1392,79 @@ static unsigned sense_weather_group(unsigned kind){
  switch(kind){case SENSE_RAIN:case SENSE_SNOW:case SENSE_GLASS:return 1;
  case SENSE_LIGHTNING:case SENSE_WIPER:return 2;default:return 0;}
 }
-/* Every particle keeps its original sampling cadence. Complexity only batches
- * dirty rectangles: per particle, per effect group, or one combined region. */
-static void sense_weather_invalidate(uint32_t previous,uint32_t current){
+static bool sense_weather_full_kind(unsigned kind){
+ return kind==SENSE_MIST||kind==SENSE_FROST||kind==SENSE_LIGHTNING||kind==SENSE_WIPER;
+}
+static uint32_t sense_weather_area_pixels(const lv_area_t *a){
+ uint32_t w=(uint32_t)lv_area_get_width(a),h=(uint32_t)lv_area_get_height(a);return w*h;
+}
+/* Cache one pose and transformed bound per particle per animation tick.
+ * LVGL can draw the same overlay in several strips; those callbacks no longer
+ * resample timelines or redo asset lookup/geometry for every strip. */
+static void sense_weather_invalidate(void){
  if(!sense_weather_ui.layer||lv_obj_has_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN))return;
  lv_area_t layer;lv_obj_get_coords(sense_weather_ui.layer,&layer);
  lv_area_t groups[3]={{0}},combined={0};bool group_valid[3]={false,false,false},combined_valid=false,full=false;
- for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
-  const sense_track *track=&sense_weather_ui.timeline.tracks[i];sense_pose before={0},after={0};
-  bool was=sense_sample(&sense_weather_ui.timeline,i,previous,&before)&&before.opacity;
-  bool is=sense_sample(&sense_weather_ui.timeline,i,current,&after)&&after.opacity;if(!was&&!is)continue;
-  if(track->kind==SENSE_MIST||track->kind==SENSE_FROST||track->kind==SENSE_LIGHTNING||track->kind==SENSE_WIPER){full=true;continue;}
-  if(was&&is&&!sense_pose_changed(&before,&after))continue;
-  lv_area_t dirty={0};if(was)sense_weather_track_bounds(&layer,track->kind,&before,&dirty);
-  if(is){lv_area_t next;sense_weather_track_bounds(&layer,track->kind,&after,&next);
-   if(!was)dirty=next;else{if(next.x1<dirty.x1)dirty.x1=next.x1;if(next.y1<dirty.y1)dirty.y1=next.y1;if(next.x2>dirty.x2)dirty.x2=next.x2;if(next.y2>dirty.y2)dirty.y2=next.y2;}}
+ unsigned count=sense_weather_ui.cached_count>sense_weather_ui.timeline.count?sense_weather_ui.cached_count:sense_weather_ui.timeline.count;
+ for(unsigned i=0;i<count;i++){
+  bool was=i<sense_weather_ui.cached_count&&sense_weather_ui.visible[i];
+  bool is=i<sense_weather_ui.timeline.count&&sense_weather_ui.next_visible[i];
+  if(!was&&!is)continue;
+  unsigned old_kind=was?sense_weather_ui.cached_kind[i]:0;
+  unsigned new_kind=is?sense_weather_ui.timeline.tracks[i].kind:0;
+  if(was&&is&&old_kind==new_kind&&!sense_pose_changed(&sense_weather_ui.poses[i],&sense_weather_ui.next_poses[i]))continue;
+  if((was&&sense_weather_full_kind(old_kind))||(is&&sense_weather_full_kind(new_kind))){full=true;continue;}
+  lv_area_t dirty={0};
+  if(was)dirty=sense_weather_ui.bounds[i];
+  if(is){const lv_area_t *next=&sense_weather_ui.next_bounds[i];
+   if(!was)dirty=*next;else{if(next->x1<dirty.x1)dirty.x1=next->x1;if(next->y1<dirty.y1)dirty.y1=next->y1;if(next->x2>dirty.x2)dirty.x2=next->x2;if(next->y2>dirty.y2)dirty.y2=next->y2;}}
   if(dirty.x1>dirty.x2||dirty.y1>dirty.y2)continue;
   sense_weather_union(&combined,&combined_valid,&dirty);
+  unsigned kind=is?new_kind:old_kind;
   if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_HIGH)screen_invalidate_area(&dirty);
-  else if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_BALANCED){unsigned g=sense_weather_group(track->kind);sense_weather_union(&groups[g],&group_valid[g],&dirty);}
+  else if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_BALANCED){unsigned g=sense_weather_group(kind);sense_weather_union(&groups[g],&group_valid[g],&dirty);}
  }
+ uint32_t screen_pixels=sense_weather_area_pixels(&layer);
  if(full){screen_invalidate_area(&layer);return;}
- if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_BALANCED){for(unsigned i=0;i<3;i++)if(group_valid[i])screen_invalidate_area(&groups[i]);}
- else if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_LIGHT&&combined_valid)screen_invalidate_area(&combined);
+ if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_BALANCED){
+  uint32_t total=0;for(unsigned i=0;i<3;i++)if(group_valid[i])total+=sense_weather_area_pixels(&groups[i]);
+  if(total>screen_pixels*7u/10u)screen_invalidate_area(&layer);
+  else for(unsigned i=0;i<3;i++)if(group_valid[i])screen_invalidate_area(&groups[i]);
+ }else if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_LIGHT&&combined_valid){
+  if(sense_weather_area_pixels(&combined)>screen_pixels*7u/10u)screen_invalidate_area(&layer);
+  else screen_invalidate_area(&combined);
+ }
+}
+static void sense_weather_prepare_frame(uint32_t now){
+ if(!sense_weather_ui.layer)return;
+ lv_area_t layer;lv_obj_get_coords(sense_weather_ui.layer,&layer);
+ memset(sense_weather_ui.next_visible,0,sizeof(sense_weather_ui.next_visible));
+ memset(sense_weather_ui.next_bounds,0,sizeof(sense_weather_ui.next_bounds));
+ unsigned active=0;
+ for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
+  sense_pose p={0};
+  if(sense_sample(&sense_weather_ui.timeline,i,now,&p)&&p.opacity){
+   sense_weather_ui.next_poses[i]=p;sense_weather_ui.next_visible[i]=1;++active;
+   sense_weather_track_bounds(&layer,sense_weather_ui.timeline.tracks[i].kind,&p,&sense_weather_ui.next_bounds[i]);
+  }else sense_weather_ui.next_poses[i]=p;
+ }
+ sense_weather_invalidate();
+ memcpy(sense_weather_ui.poses,sense_weather_ui.next_poses,sizeof(sense_weather_ui.poses));
+ memcpy(sense_weather_ui.bounds,sense_weather_ui.next_bounds,sizeof(sense_weather_ui.bounds));
+ memcpy(sense_weather_ui.visible,sense_weather_ui.next_visible,sizeof(sense_weather_ui.visible));
+ for(unsigned i=0;i<sense_weather_ui.timeline.count;i++)sense_weather_ui.cached_kind[i]=sense_weather_ui.timeline.tracks[i].kind;
+ sense_weather_ui.cached_count=sense_weather_ui.timeline.count;
+ sense_weather_ui.active_particles=(uint8_t)(active>255u?255u:active);
+ sense_weather_ui.frame=now;++sense_weather_ui.frame_id;
+}
+static void sense_weather_set_end(void){
+ sense_weather_ui.end=0;
+ for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
+  const sense_track *p=&sense_weather_ui.timeline.tracks[i];
+  uint32_t end=p->begin+p->duration*p->repeats;
+  if(p->kind==SENSE_LIGHTNING)end+=17000;
+  if(end>sense_weather_ui.end)sense_weather_ui.end=end;
+ }
 }
 static void sense_weather_draw(lv_event_t *e) {
   uint32_t draw_start=screen_ui_now_us();
@@ -1419,6 +1472,7 @@ static void sense_weather_draw(lv_event_t *e) {
   lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
   int w=lv_area_get_width(&a),h=lv_area_get_height(&a);
   sense_assets_frame(sense_weather_ui.timeline.count);
+  if(sense_weather_ui.last_draw_frame_id!=sense_weather_ui.frame_id){sense_weather_ui.last_draw_frame_id=sense_weather_ui.frame_id;sense_weather_perf_frame(lv_tick_get(),sense_weather_ui.active_particles);}
   /* All weather is in front of the widgets. Preserve internal depth order:
    * clouds and frost, then precipitation, glass, lightning and wiper. */
   static const uint8_t order[]={SENSE_CLOUD,SENSE_RAIN_CLOUD,SENSE_FROST,SENSE_ICICLE,
@@ -1426,12 +1480,10 @@ static void sense_weather_draw(lv_event_t *e) {
      SENSE_RAIN,SENSE_SNOW,SENSE_GLASS,SENSE_LIGHTNING,SENSE_WIPER};
   for(unsigned k=0;k<sizeof(order);k++)for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
     if(sense_weather_ui.timeline.tracks[i].kind!=order[k])continue;
-    sense_pose p;
-    if(!sense_sample(&sense_weather_ui.timeline,i,sense_weather_ui.frame,&p)||!p.opacity)continue;
+    if(!sense_weather_ui.visible[i])continue;
+    sense_pose p=sense_weather_ui.poses[i];
     int x=a.x1+p.x*w/500,y=a.y1+p.y*h/280;
-    lv_area_t bounds;
-    sense_weather_track_bounds(&a,order[k],&p,&bounds);
-    if(!sense_area_intersects(&bounds,ctx->clip_area))continue;
+    if(!sense_area_intersects(&sense_weather_ui.bounds[i],ctx->clip_area))continue;
     unsigned alpha=p.opacity;
     unsigned asset=0,zoom=256;
     switch(order[k]){
@@ -1543,12 +1595,11 @@ static void sense_weather_tick(lv_timer_t *timer){
  uint32_t elapsed=now-sense_weather_ui.timeline.start;
  if(elapsed>=sense_weather_ui.end){
   if(elapsed<sense_weather_ui.end+2000u){lv_obj_add_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);return;}
-  sense_start(&sense_weather_ui.timeline,(uint8_t)(sense_weather_ui.key&255u),(sense_weather_ui.key&256u)!=0,now,(uint16_t)now,true);
-  sense_weather_ui.end=0;
-  for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){const sense_track *p=&sense_weather_ui.timeline.tracks[i];uint32_t end=p->begin+p->duration*p->repeats;if(p->kind==SENSE_LIGHTNING)end+=17000;if(end>sense_weather_ui.end)sense_weather_ui.end=end;}
-  lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);lv_obj_invalidate(sense_weather_ui.layer);
+  sense_start_quality(&sense_weather_ui.timeline,(uint8_t)(sense_weather_ui.key&255u),(sense_weather_ui.key&256u)!=0,now,(uint16_t)now,true,sense_weather_ui.complexity);
+  sense_weather_set_end();
+  lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);
  }
- (void)timer;sense_weather_prefetch();uint32_t previous=sense_weather_ui.frame;sense_weather_ui.frame=now;sense_weather_invalidate(previous,now);
+ (void)timer;sense_weather_prefetch();sense_weather_prepare_frame(now);
 }
 static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   if(m->page!=0||m->ota||media.album.active||media_current(&media)||
@@ -1581,14 +1632,20 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
     if(sense_weather_ui.layer&&(sense_weather_ui.mode!=m->weather_performance.mode||
        sense_weather_ui.complexity!=m->weather_performance.complexity||
        (m->weather_performance.mode==SCREEN_WEATHER_PERFORMANCE_MANUAL&&sense_weather_ui.interval_ms!=m->weather_performance.interval_ms))){
+      bool density_changed=sense_weather_ui.complexity!=m->weather_performance.complexity;
       sense_weather_ui.mode=m->weather_performance.mode;sense_weather_ui.complexity=m->weather_performance.complexity;
       sense_weather_ui.interval_ms=sense_weather_ui.mode==SCREEN_WEATHER_PERFORMANCE_MANUAL?m->weather_performance.interval_ms:50;
       sense_weather_ui.auto_stable=sense_weather_ui.auto_overload=0;
-      sense_weather_perf_stats stats;sense_weather_perf_get(&stats);
-      sense_weather_ui.last_draw_total_us=stats.draw_total_us;sense_weather_ui.last_draw_pixels=stats.draw_pixels;
+      sense_weather_perf_reset();sense_weather_ui.last_draw_total_us=0;sense_weather_ui.last_draw_pixels=0;
+      if(density_changed){
+        uint32_t start=sense_weather_ui.timeline.start;
+        sense_start_quality(&sense_weather_ui.timeline,(uint8_t)(sense_weather_ui.key&255u),(sense_weather_ui.key&256u)!=0,start,(uint16_t)start,true,sense_weather_ui.complexity);
+        sense_weather_set_end();
+      }
       lv_timer_set_period(sense_weather_ui.timer,sense_weather_ui.interval_ms);
       sense_weather_perf_effective(sense_weather_ui.interval_ms,sense_weather_ui.complexity);
-      lv_obj_invalidate(sense_weather_ui.layer);changed=true;
+      if(density_changed)sense_weather_prepare_frame(lv_tick_get());else lv_obj_invalidate(sense_weather_ui.layer);
+      changed=true;
     }
     if(sense_weather_ui.layer&&lv_obj_get_child(root,-1)!=sense_weather_ui.layer){lv_obj_move_foreground(sense_weather_ui.layer);return true;}
     return changed;
@@ -1596,14 +1653,9 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   bool changed=sense_weather_stop();
   sense_weather_ui.key=key;sense_weather_ui.played=true;
   uint32_t start=lv_tick_get();
-  sense_start(&sense_weather_ui.timeline,(uint8_t)code,frost,start,(uint16_t)start,true);
+  sense_start_quality(&sense_weather_ui.timeline,(uint8_t)code,frost,start,(uint16_t)start,true,m->weather_performance.complexity);
   if(!sense_weather_ui.timeline.count)return changed;
-  for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
-    const sense_track *p=&sense_weather_ui.timeline.tracks[i];
-    uint32_t end=p->begin+p->duration*p->repeats;
-    if(p->kind==SENSE_LIGHTNING)end+=17000;
-    if(end>sense_weather_ui.end)sense_weather_ui.end=end;
-  }
+  sense_weather_set_end();
   sense_assets_tracks(sense_weather_ui.timeline.count);
   sense_weather_perf_reset();sense_weather_ui.mode=m->weather_performance.mode;
   sense_weather_ui.complexity=m->weather_performance.complexity;
@@ -1618,6 +1670,7 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   lv_obj_add_event_cb(sense_weather_ui.layer,sense_weather_draw,LV_EVENT_DRAW_MAIN,NULL);
   sense_weather_ui.timer=lv_timer_create(sense_weather_tick,sense_weather_ui.interval_ms,NULL);
   if(!sense_weather_ui.timer){sense_weather_stop();return changed;}
+  sense_weather_prepare_frame(start);
   return true;
 }
 static bool native_album_visible(const screen_model *m) {

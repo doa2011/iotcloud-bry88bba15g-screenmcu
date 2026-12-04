@@ -32,6 +32,10 @@ int main(void){
  assert(sense_sample(&t,l,begin+210,&p)&&p.opacity==255);
  assert(!sense_sample(&t,l,begin+560,&p));
  sense_start(&t,22,false,0,42,false);assert(count(&t,SENSE_SNOW)==30);
+ sense_start_quality(&t,12,false,0,42,true,SCREEN_WEATHER_COMPLEXITY_HIGH);assert(count(&t,SENSE_RAIN)==30&&count(&t,SENSE_GLASS)==4);
+ sense_start_quality(&t,12,false,0,42,true,SCREEN_WEATHER_COMPLEXITY_BALANCED);assert(count(&t,SENSE_RAIN)==21&&count(&t,SENSE_GLASS)==3);
+ sense_start_quality(&t,12,false,0,42,true,SCREEN_WEATHER_COMPLEXITY_LIGHT);assert(count(&t,SENSE_RAIN)==12&&count(&t,SENSE_GLASS)==2);
+ sense_start_quality(&t,22,false,0,42,false,SCREEN_WEATHER_COMPLEXITY_LIGHT);assert(count(&t,SENSE_SNOW)==12&&count(&t,SENSE_RAIN_CLOUD)==2);
  sense_start(&t,11,false,0,42,false);assert(count(&t,SENSE_MIST)==5);
  sense_start(&t,1,false,0,42,true);assert(count(&t,SENSE_SUN_GLOW)==1);
  assert(sense_sample(&t,0,1500,&p)&&p.angle>0&&p.opacity>65);
@@ -49,5 +53,7 @@ int main(void){
  sense_weather_perf_reset();sense_weather_perf_record(123,456);sense_weather_perf_record(77,200);sense_weather_perf_effective(66,SCREEN_WEATHER_COMPLEXITY_BALANCED);
  sense_weather_perf_stats stats;sense_weather_perf_get(&stats);
  assert(stats.draw_calls==2&&stats.draw_total_us==200&&stats.draw_max_us==123&&stats.draw_pixels==656&&stats.effective_interval_ms==66);
+ sense_weather_perf_reset();sense_weather_perf_frame(1000,18);sense_weather_perf_frame(1100,16);sense_weather_perf_frame(1150,12);
+ sense_weather_perf_get(&stats);assert(stats.frames==3&&stats.actual_fps_x10==125&&stats.active_particles==12);
  puts("Sense timing: weather adaptive interval and render telemetry");
 }
