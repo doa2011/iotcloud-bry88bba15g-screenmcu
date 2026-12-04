@@ -126,7 +126,7 @@ static void native_album_page(void) {
  assert(screen_ui(&model,120000,false));draw();
  for(unsigned i=0;i<480*854;i++)assert(frame[i]==lv_color_hex(0x12a060).full);
  artifact("native-album-green");
- memcpy(media.previous_pixels,media.pixels,480u*854u*2u);
+ memcpy(stream.pixels,media.pixels,480u*854u*2u);
  media.album_id=12;media.decoded_id=12;
  for(unsigned i=0;i<480*854;i++)media.pixels[i]=lv_color_hex(0x9040c0).full;
  media.pixel_crc=media_crc32(media.pixels,480*854*2);

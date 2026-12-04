@@ -35,8 +35,6 @@ typedef struct {
   bool tap_pending, tap_page;
   uint32_t tap_at, tap_target;
   uint16_t pixels[MEDIA_WIDTH_MAX * 864u] __attribute__((aligned(64)));
-  /* Retain the last fully presented album image while the next JPEG decodes. */
-  uint16_t previous_pixels[MEDIA_WIDTH_MAX * 864u] __attribute__((aligned(64)));
   media_decode_fn decode;
   void *context;
 } screen_media;

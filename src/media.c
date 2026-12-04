@@ -115,11 +115,18 @@ bool media_album_restore(screen_media *m) {
 }
 static bool decode_album_frame(screen_media *m,uint32_t id,uint32_t seed) {
   bool animate=m->album_id && m->decoded_id==m->album_id &&
-      m->album.policy.transition!=ALBUM_TRANSITION_NONE;
+      m->album.policy.transition!=ALBUM_TRANSITION_NONE &&
+      (stream.state==STREAM_OFF||stream.state==STREAM_PAUSED) && !stream.ready;
   m->transition_pending=false;
   m->transition_effect=ALBUM_TRANSITION_NONE;
   if(animate) {
-    memcpy(m->previous_pixels,m->pixels,
+    /* The album and camera own the foreground exclusively. Borrow the idle
+     * stream RGB arena only after the stream is stopped; invalidate its old
+     * geometry so the camera must publish a fresh frame on its next start. */
+    stream.width=stream.height=0;
+    stream.pixel_crc=0;
+    stream.revision++;
+    memcpy(stream.pixels,m->pixels,
            MEDIA_WIDTH_MAX*MEDIA_HEIGHT_MAX*sizeof(uint16_t));
     m->previous_pixel_crc=m->pixel_crc;
   }

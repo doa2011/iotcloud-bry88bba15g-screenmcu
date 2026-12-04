@@ -1794,7 +1794,7 @@ static bool album_transition_start(lv_obj_t *root) {
   album_transition_abort();
   album_layer=box(root,0,0,480,854,0,0);
   album_old_descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=480,.h=854},
-      .data_size=480u*854u*2u,.data=(const uint8_t *)media.previous_pixels};
+      .data_size=480u*854u*2u,.data=(const uint8_t *)stream.pixels};
   album_new_descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=480,.h=854},
       .data_size=480u*854u*2u,.data=(const uint8_t *)media.pixels};
   album_fx.effect=(uint8_t)effect;
