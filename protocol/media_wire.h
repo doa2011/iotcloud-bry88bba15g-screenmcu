@@ -22,7 +22,8 @@
 #define MEDIA_STATUS_BYTES (MEDIA_STATUS_HISTORY + MEDIA_HISTORY * 5u)
 #define MEDIA_STREAM_STATUS_BYTES 48u
 #define MEDIA_DECODER_DETAIL_BYTES 64u
-#define MEDIA_ALBUM_MODE_STATUS_BYTES 20u
+#define MEDIA_ALBUM_MODE_STATUS_BYTES_V6 20u
+#define MEDIA_ALBUM_MODE_STATUS_BYTES 23u
 #define MEDIA_TAP_WINDOW_MS 350u
 /* Zero-delimited, escaped binary records are consumed before either text
  * parser. Header: GM, version, channel, boot session LE32, sequence LE32,
