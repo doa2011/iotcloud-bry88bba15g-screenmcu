@@ -22,6 +22,8 @@ typedef struct {
   bool above_schedule;
   uint8_t brightness, exit_mask;
   uint16_t external_minutes, battery_minutes;
+  uint8_t transition;
+  uint16_t transition_ms;
 } album_policy;
 typedef struct {
   album_policy policy;
@@ -29,7 +31,8 @@ typedef struct {
   bool active, idle_expired, wake_grace;
   bool battery_mode_known, battery_mode;
   bool tap_pending;
-  uint32_t tap_at;
+  uint32_t tap_at, random_state;
+  uint8_t last_transition;
 } album_mode;
 void album_policy_default(album_policy *);
 bool album_policy_valid(const album_policy *);
