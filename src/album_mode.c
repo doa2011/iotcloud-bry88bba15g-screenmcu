@@ -10,7 +10,8 @@ void album_policy_default(album_policy *p) {
 bool album_policy_valid(const album_policy *p) {
   return p && p->brightness>=1 && p->brightness<=100 &&
     p->external_minutes<=1440 && p->battery_minutes<=1440 &&
-    !(p->exit_mask & ~(ALBUM_EXIT_SINGLE|ALBUM_EXIT_DOUBLE|ALBUM_EXIT_MANUAL_PAGE)) &&\n    p->transition<=ALBUM_TRANSITION_RANDOM && p->transition_ms>=100 && p->transition_ms<=1500;
+    !(p->exit_mask & ~(ALBUM_EXIT_SINGLE|ALBUM_EXIT_DOUBLE|ALBUM_EXIT_MANUAL_PAGE)) &&
+    p->transition<=ALBUM_TRANSITION_RANDOM && p->transition_ms>=100 && p->transition_ms<=1500;
 }
 void album_mode_init(album_mode *m) {
   memset(m,0,sizeof(*m));
