@@ -1,0 +1,59 @@
+name: Temporary verified G3 MCU export
+run-name: Temporary G3 MCU export for album transitions
+on:
+  push:
+    branches: [temp/g3-album-ota-export-20261204]
+    paths: [.github/workflows/g3-temporary-export.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: g3-temp-export-mcu
+  cancel-in-progress: false
+jobs:
+  export:
+    if: github.repository == 'doa2011/iotcloud-bry88bba15g-screenmcu' && github.ref == 'refs/heads/temp/g3-album-ota-export-20261204'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact successful MCU CI and temporary source ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: feature/g3-album-transitions-20261204
+          SOURCE_COMMIT: 5a0df9fedf80001d6391167939b38ae0131123d4
+          SOURCE_RUN_ID: '47314753060'
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, urllib.parse
+          repo=os.environ["GITHUB_REPOSITORY"]
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/{path}"]))
+          sha=os.environ["SOURCE_COMMIT"]; branch=os.environ["SOURCE_BRANCH"]; rid=os.environ["SOURCE_RUN_ID"]
+          assert re.fullmatch(r"[0-9a-f]{40}",sha) and rid.isdecimal()
+          assert branch=="feature/g3-album-transitions-20261204"
+          assert api("branches/"+urllib.parse.quote(branch,safe=""))["commit"]["sha"]==sha
+          run=api("actions/runs/"+rid)
+          assert run["head_sha"]==sha and run["head_branch"]==branch
+          assert run["head_repository"]["full_name"]==repo and run["event"]=="push"
+          assert run["status"]=="completed" and run["conclusion"]=="success"
+          assert run["path"].split("@")[0]==".github/workflows/test.yml"
+          artifacts=api(f"actions/runs/{rid}/artifacts")["artifacts"]
+          assert len([a for a in artifacts if a["name"]=="screen-mcu-firmware" and not a["expired"]])==1
+          print("Exact MCU commit, successful CI, and unexpired firmware artifact verified.")
+          PY
+      - name: Export immutable manual-only MCU artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPORT_KIND: mcu
+          EXPORT_BRANCH: feature/g3-album-transitions-20261204
+          EXPORT_WORKFLOW: test.yml
+          EXPORT_ARTIFACT: screen-mcu-firmware
+          SOURCE_RUN_ID: '47314753060'
+          EXPORT_MANUAL_ONLY: "true"
+        run: python3 tools/g3_dev_export.py
