@@ -609,7 +609,7 @@ static void sense_asset_icon_render(void) {
  sense_assets_unmount();assert(screen_ui(&model,130000,false));draw();
 }
 static void sense_weather_render(void) {
- screen_init(&model);model.page=0;model.clock_valid=true;
+ screen_init(&model);model.quiet_minutes=0;model.page=0;model.clock_valid=true;
  model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
  model.weather.valid=true;model.weather.fields=1;model.weather.temperature=26;
  model.weather.icon=4;strcpy(model.weather.text,"Moderate rain");
