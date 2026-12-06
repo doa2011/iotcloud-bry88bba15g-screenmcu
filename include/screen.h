@@ -29,6 +29,7 @@ typedef struct {
   scene_data data[SCENE_ITEMS];
   screen_weather weather;
   screen_weather_performance weather_performance;
+  uint8_t play_seconds, quiet_minutes, weather_preview;
   reminder_notice reminders[REMINDER_MAX];
   bool dnd, ota;
   uint8_t present;

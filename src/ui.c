@@ -1575,6 +1575,8 @@ static void sense_weather_draw(lv_event_t *e) {
   uint32_t pixels=(uint32_t)lv_area_get_width(ctx->clip_area)*(uint32_t)lv_area_get_height(ctx->clip_area);
   sense_weather_perf_record(screen_ui_now_us()-draw_start,pixels);
 }
+#include "weather_cycle.h"
+static weather_cycle home_cycle;
 static bool sense_weather_stop(void) {
   bool changed=sense_weather_ui.layer!=NULL;
   if(sense_weather_ui.timer)lv_timer_del(sense_weather_ui.timer);
@@ -1611,7 +1613,6 @@ static void sense_weather_tick(lv_timer_t *timer){
  }
  uint32_t elapsed=now-sense_weather_ui.timeline.start;
  if(elapsed>=sense_weather_ui.end){
-  if(elapsed<sense_weather_ui.end+2000u){lv_obj_add_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);return;}
   sense_start_quality(&sense_weather_ui.timeline,(uint8_t)(sense_weather_ui.key&255u),(sense_weather_ui.key&256u)!=0,now,(uint16_t)now,true,sense_weather_ui.complexity);
   sense_weather_set_end();
   sense_assets_tracks(sense_weather_ui.timeline.count);
@@ -1621,7 +1622,7 @@ static void sense_weather_tick(lv_timer_t *timer){
 }
 static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   if(m->page!=0||m->ota||media.album.active||media_current(&media)||
-      !m->weather.valid||m->weather.expired)return sense_weather_stop();
+      !m->weather.valid||m->weather.expired){home_cycle.play=0;return sense_weather_stop();}
   /* Full-screen foreground is exclusive to the default Sense home.
    * Custom layouts, notifications, album and OTA keep their own surface. */
   bool clock=false,weather=false;
@@ -1631,7 +1632,7 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
     if(it->type==SC_CLOCK&&it->x==0&&it->y==0&&it->w==4&&it->h==2)clock=true;
     if(it->type==SC_WEATHER&&it->x==0&&it->y==2&&it->w==4&&it->h==1)weather=true;
   }
-  if(!clock||!weather||!sense_default_home(m))return sense_weather_stop();
+  if(!clock||!weather||!sense_default_home(m)){home_cycle.play=0;return sense_weather_stop();}
   unsigned kind=m->weather.icon;
   if(kind<1||kind>8)kind=weather_kind(m->weather.text);
   static const uint8_t codes[]={0,1,2,7,12,22,11,5,32};
@@ -1644,6 +1645,9 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   lower[n]=0;
   if(strstr(lower,"thunder")||strstr(lower,"雷"))code=15;
   bool frost=(m->weather.fields&1)&&m->weather.temperature<=-2;
+  if(m->weather_preview)home_cycle.play=0;
+  else if(!weather_running(&home_cycle,lv_tick_get(),m->play_seconds,m->quiet_minutes))
+    return sense_weather_ui.played?sense_weather_stop():false;
   unsigned key=code|(frost?256u:0);
   if(sense_weather_ui.played&&sense_weather_ui.key==key){
     bool changed=false;
@@ -1858,7 +1862,7 @@ static bool album_transition_start(lv_obj_t *root) {
 bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_lit) {
   /* Sleep is a policy/input state, not a rendering state. Only the actual
    * backlight going dark may suspend the visible UI; OTA remains independent. */
-  if(!backlight_lit&&!m->ota){clock_home_finish();sense_weather_stop();return false;}
+  if(!backlight_lit&&!m->ota){home_cycle.play=0;clock_home_finish();sense_weather_stop();return false;}
   english=m->appearance.language==1;
   unsigned sprite_scene=m->weather.icon?m->weather.icon:weather_kind(m->weather.text);
   sense_assets_select(sprite_scene|(m->page<<8)|(sense_night(m)?65536u:0));
@@ -1868,7 +1872,7 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   static bool network_on,battery_valid,battery_charging;
   static unsigned battery_percent;
   lv_obj_t *root=lv_scr_act();
-  if(m->ota||media.album.active||m->page!=0){clock_home_finish();sense_weather_stop();}
+  if(m->ota||media.album.active||m->page!=0){home_cycle.play=0;clock_home_finish();sense_weather_stop();}
   uint64_t hash=structure_hash(m);
   bool rebuild=!have||hash!=previous||!lv_obj_get_child_cnt(root),changed=rebuild;
   if(rebuild){previous=hash;have=true;clock_home_reset();sense_weather_stop();album_transition_abort();lv_obj_clean(root);memset(visible,0,sizeof(visible));album_layer=album_image=NULL;}
