@@ -31,6 +31,37 @@ int main(void) {
   media_link_state.ready = true;
   media_link_state.last_ping = 100;
   normal_ready = true;
+  // A healthy runtime link must accept the same two-sided baud handshake
+  // after normal_ready. Previously the !normal_ready guard rejected this.
+  media_link_state.rate = 115200;
+  media_link_state.ready = true;
+  media_link_state.phase = 0;
+  media_link_state.last_ping = board_ms;
+  uint8_t baud[5] = {MEDIA_BAUD};
+  media_put32(baud + 1, 921600);
+  media_board_packet(NULL, MEDIA_LINK, guard.session, 100, baud, sizeof(baud));
+  assert(media_link_state.phase == 1 && !media_link_state.ready);
+  assert(media_link_state.pending == 921600);
+  board_ms += 100;
+  media_board_link_poll();
+  assert(media_link_state.rate == 921600 && media_link_state.phase == 2);
+  assert(baud_changes == 1);
+  uint8_t probe[65] = {MEDIA_BAUD_PROBE};
+  for (unsigned i = 1; i < sizeof(probe); i++)
+    probe[i] = (uint8_t)(i * 73u + 19u);
+  media_board_packet(NULL, MEDIA_LINK, guard.session, 101, probe, sizeof(probe));
+  assert(media_link_state.phase == 3);
+  uint8_t confirm[5] = {MEDIA_BAUD_CONFIRM};
+  media_put32(confirm + 1, 921600);
+  media_board_packet(NULL, MEDIA_LINK, guard.session, 102, confirm, sizeof(confirm));
+  assert(media_link_state.phase == 0 && media_link_state.ready);
+  // Runtime changes are rejected if the current link is not healthy.
+  media_link_state.ready = false;
+  media_put32(baud + 1, 460800);
+  media_board_packet(NULL, MEDIA_LINK, guard.session, 103, baud, sizeof(baud));
+  assert(media_link_state.phase == 0 && media_link_state.rate == 921600);
+  media_link_state.ready = true;
+  baud_changes = 0; // Keep the existing heartbeat-timeout assertions isolated.
   // Every raw OTA phase can exceed the media heartbeat timeout. Neither a
   // baud reset nor a socket write may interrupt the maintenance receiver.
   for (unsigned state = 1; state <= 5; state++) {
@@ -88,7 +119,7 @@ int main(void) {
   // Old clients must retain the original status length; new clients opt in.
   uint8_t status[MEDIA_PACKET_MAX];
   const size_t legacy=MEDIA_STATUS_BYTES+MEDIA_STREAM_STATUS_BYTES+MEDIA_DECODER_DETAIL_BYTES;
-  assert(media_board_status(status,sizeof(status))==legacy && status[31]==6);
+  assert(media_board_status(status,sizeof(status))==legacy && status[31]==7);
   uint8_t ping6[6]={MEDIA_PING,1,0,0,0,1};
   media_board_packet(NULL,MEDIA_LINK,guard.session,14,ping6,sizeof(ping6));
   assert(media_board_status(status,sizeof(status))==legacy+MEDIA_ALBUM_MODE_STATUS_BYTES);
@@ -101,6 +132,8 @@ int main(void) {
   assert(media.album.active && media.album.session==123);
   assert(media_board_status(status,sizeof(status))==legacy+MEDIA_ALBUM_MODE_STATUS_BYTES);
   assert(status[legacy+16]==1 && status[legacy+17]==7 && status[legacy+18]==30);
+  assert(status[legacy+19]==ALBUM_TRANSITION_CROSSFADE);
+  assert((status[legacy+20]|(unsigned)status[legacy+21]<<8)==300);
   media_board_packet(NULL,MEDIA_LINK,guard.session,16,ping,sizeof(ping));
   assert(media_board_status(status,sizeof(status))==legacy);
 }

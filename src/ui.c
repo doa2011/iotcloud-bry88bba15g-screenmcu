@@ -19,6 +19,9 @@ LV_FONT_DECLARE(clock72);
 LV_FONT_DECLARE(metric_font);
 LV_FONT_DECLARE(zh32);
 LV_FONT_DECLARE(zh64);
+static uint32_t (*screen_ui_clock_us)(void);
+void screen_ui_set_time_source(uint32_t (*clock_us)(void)){screen_ui_clock_us=clock_us;}
+static uint32_t screen_ui_now_us(void){return screen_ui_clock_us?screen_ui_clock_us():lv_tick_get()*1000u;}
 /* Native 480x854 tokens, shared with the WebUI preview. */
 static unsigned BG,CARD,INK,MUTED,GRID,colors[3];
 static const screen_appearance *appearance;
@@ -26,6 +29,20 @@ static const appearance_item *custom;
 static bool have_wallpaper;
 static lv_obj_t *box(lv_obj_t *,int,int,int,int,unsigned,int);
 static lv_img_dsc_t media_image_descriptor,stream_image_descriptor,album_image_descriptor;
+static lv_img_dsc_t album_old_descriptor,album_new_descriptor;
+static lv_obj_t *album_layer,*album_image;
+static uint32_t album_crc;
+typedef struct {
+  lv_timer_t *timer;
+  lv_obj_t *old_clip,*old_image,*new_clip,*new_image;
+  lv_obj_t *parts[32];
+  int16_t part_size[32];
+  uint16_t part_delay[32];
+  uint8_t part_count,effect;
+  uint16_t duration_ms;
+  uint32_t started;
+} album_transition_ui;
+static album_transition_ui album_fx;
 static void picture_cover(lv_event_t *event) {
   lv_cover_check_info_t *info=lv_event_get_param(event);
   if(info->res==LV_COVER_RES_MASKED)return;
@@ -566,7 +583,7 @@ static void clock_home_update(lv_obj_t *c,const screen_model *m,int w,int h,bool
                        top+tile_h-small_h,small,small_h,ss,&clock_font,256);
     if(!top_date)clock_home.date=label(c,12,0,220,40,"",&zh32,wc(3));
   }
-  bool animate=!m->asleep&&!m->ota&&!media.album.active;
+  bool animate=!m->ota&&!media.album.active;
   clock_panel_set(&clock_home.panel[0],hh,animate);
   clock_panel_set(&clock_home.panel[1],mm,animate);
   clock_panel_set(&clock_home.panel[2],ss,animate);
@@ -1189,12 +1206,13 @@ static bool notification_ui(lv_obj_t *root,const screen_model *m,bool reset) {
  * the bounded timeline. No frame buffer, decoded image bank or per-particle
  * LVGL object. Procedural artwork is a fallback until licensed assets load. */
 static struct {
-  sense_timeline timeline;
-  lv_obj_t *layer;
-  lv_timer_t *timer;
-  uint32_t end,frame;
-  unsigned key;
-  bool played;
+  sense_timeline timeline; lv_obj_t *layer; lv_timer_t *timer;
+  uint32_t end,frame,last_draw_total_us,last_draw_pixels,frame_id,last_draw_frame_id;
+  unsigned key,auto_stable,auto_overload; uint16_t interval_ms;
+  uint8_t mode,complexity,cached_count,active_particles; bool played;
+  sense_pose poses[SENSE_MAX_TRACKS],next_poses[SENSE_MAX_TRACKS];
+  lv_area_t bounds[SENSE_MAX_TRACKS],next_bounds[SENSE_MAX_TRACKS];
+  uint8_t visible[SENSE_MAX_TRACKS],next_visible[SENSE_MAX_TRACKS],cached_kind[SENSE_MAX_TRACKS];
 } sense_weather_ui;
 static void sense_rect(lv_draw_ctx_t *ctx,int x,int y,int w,int h,
                        unsigned color,unsigned opacity,int radius) {
@@ -1377,40 +1395,101 @@ static bool sense_pose_changed(const sense_pose *a,const sense_pose *b) {
 }
 /* Invalidate only the old/new particle footprints. Flash, frost and wiper
  * intentionally retain a full-layer refresh because they alter the backdrop. */
-static void sense_weather_invalidate(uint32_t previous,uint32_t current) {
-  if(!sense_weather_ui.layer||lv_obj_has_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN))return;
-  lv_area_t layer;lv_obj_get_coords(sense_weather_ui.layer,&layer);
-  for(unsigned i=0;i<sense_weather_ui.timeline.count;i++) {
-    const sense_track *track=&sense_weather_ui.timeline.tracks[i];
-    sense_pose before={0},after={0};
-    bool was=sense_sample(&sense_weather_ui.timeline,i,previous,&before)&&before.opacity;
-    bool is=sense_sample(&sense_weather_ui.timeline,i,current,&after)&&after.opacity;
-    if(!was&&!is)continue;
-    /* Scaled soft fog uses a full refresh until LVGL strip equivalence is proven. */
-    if(track->kind==SENSE_MIST||track->kind==SENSE_FROST||track->kind==SENSE_LIGHTNING||track->kind==SENSE_WIPER) {
-      screen_invalidate_area(&layer);return;
-    }
-    if(was&&is&&!sense_pose_changed(&before,&after))continue;
-    lv_area_t dirty={0};
-    if(was)sense_weather_track_bounds(&layer,track->kind,&before,&dirty);
-    if(is) {
-      lv_area_t next;sense_weather_track_bounds(&layer,track->kind,&after,&next);
-      if(!was)dirty=next;
-      else {
-        if(next.x1<dirty.x1)dirty.x1=next.x1;
-        if(next.y1<dirty.y1)dirty.y1=next.y1;
-        if(next.x2>dirty.x2)dirty.x2=next.x2;
-        if(next.y2>dirty.y2)dirty.y2=next.y2;
-      }
-    }
-    if(dirty.x1<=dirty.x2&&dirty.y1<=dirty.y2)screen_invalidate_area(&dirty);
-  }
+static void sense_weather_union(lv_area_t *dst,bool *valid,const lv_area_t *src){
+ if(!*valid){*dst=*src;*valid=true;return;}
+ if(src->x1<dst->x1)dst->x1=src->x1;
+ if(src->y1<dst->y1)dst->y1=src->y1;
+ if(src->x2>dst->x2)dst->x2=src->x2;
+ if(src->y2>dst->y2)dst->y2=src->y2;
+}
+static unsigned sense_weather_group(unsigned kind){
+ switch(kind){case SENSE_RAIN:case SENSE_SNOW:case SENSE_GLASS:return 1;
+ case SENSE_LIGHTNING:case SENSE_WIPER:return 2;default:return 0;}
+}
+static bool sense_weather_full_kind(unsigned kind){
+ return kind==SENSE_MIST||kind==SENSE_FROST||kind==SENSE_LIGHTNING||kind==SENSE_WIPER;
+}
+static uint32_t sense_weather_area_pixels(const lv_area_t *a){
+ uint32_t w=(uint32_t)lv_area_get_width(a),h=(uint32_t)lv_area_get_height(a);return w*h;
+}
+static bool sense_weather_bounds_changed(const lv_area_t *a,const lv_area_t *b){
+ return a->x1!=b->x1||a->y1!=b->y1||a->x2!=b->x2||a->y2!=b->y2;
+}
+/* Cache one pose and transformed bound per particle per animation tick.
+ * LVGL can draw the same overlay in several strips; those callbacks no longer
+ * resample timelines or redo asset lookup/geometry for every strip. */
+static void sense_weather_invalidate(void){
+ if(!sense_weather_ui.layer||lv_obj_has_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN))return;
+ lv_area_t layer;lv_obj_get_coords(sense_weather_ui.layer,&layer);
+ lv_area_t groups[3]={{0}},combined={0};bool group_valid[3]={false,false,false},combined_valid=false,full=false;
+ unsigned count=sense_weather_ui.cached_count>sense_weather_ui.timeline.count?sense_weather_ui.cached_count:sense_weather_ui.timeline.count;
+ for(unsigned i=0;i<count;i++){
+  bool was=i<sense_weather_ui.cached_count&&sense_weather_ui.visible[i];
+  bool is=i<sense_weather_ui.timeline.count&&sense_weather_ui.next_visible[i];
+  if(!was&&!is)continue;
+  unsigned old_kind=was?sense_weather_ui.cached_kind[i]:0;
+  unsigned new_kind=is?sense_weather_ui.timeline.tracks[i].kind:0;
+  if(was&&is&&old_kind==new_kind&&!sense_pose_changed(&sense_weather_ui.poses[i],&sense_weather_ui.next_poses[i])&&!sense_weather_bounds_changed(&sense_weather_ui.bounds[i],&sense_weather_ui.next_bounds[i]))continue;
+  if((was&&sense_weather_full_kind(old_kind))||(is&&sense_weather_full_kind(new_kind))){full=true;continue;}
+  lv_area_t dirty={0};
+  if(was)dirty=sense_weather_ui.bounds[i];
+  if(is){const lv_area_t *next=&sense_weather_ui.next_bounds[i];
+   if(!was)dirty=*next;else{if(next->x1<dirty.x1)dirty.x1=next->x1;if(next->y1<dirty.y1)dirty.y1=next->y1;if(next->x2>dirty.x2)dirty.x2=next->x2;if(next->y2>dirty.y2)dirty.y2=next->y2;}}
+  if(dirty.x1>dirty.x2||dirty.y1>dirty.y2)continue;
+  sense_weather_union(&combined,&combined_valid,&dirty);
+  unsigned kind=is?new_kind:old_kind;
+  if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_HIGH)screen_invalidate_area(&dirty);
+  else if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_BALANCED){unsigned g=sense_weather_group(kind);sense_weather_union(&groups[g],&group_valid[g],&dirty);}
+ }
+ uint32_t screen_pixels=sense_weather_area_pixels(&layer);
+ if(full){screen_invalidate_area(&layer);return;}
+ if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_BALANCED){
+  uint32_t total=0;for(unsigned i=0;i<3;i++)if(group_valid[i])total+=sense_weather_area_pixels(&groups[i]);
+  if(total>screen_pixels*7u/10u)screen_invalidate_area(&layer);
+  else for(unsigned i=0;i<3;i++)if(group_valid[i])screen_invalidate_area(&groups[i]);
+ }else if(sense_weather_ui.complexity==SCREEN_WEATHER_COMPLEXITY_LIGHT&&combined_valid){
+  if(sense_weather_area_pixels(&combined)>screen_pixels*7u/10u)screen_invalidate_area(&layer);
+  else screen_invalidate_area(&combined);
+ }
+}
+static void sense_weather_prepare_frame(uint32_t now){
+ if(!sense_weather_ui.layer)return;
+ lv_area_t layer;lv_obj_get_coords(sense_weather_ui.layer,&layer);
+ memset(sense_weather_ui.next_visible,0,sizeof(sense_weather_ui.next_visible));
+ memset(sense_weather_ui.next_bounds,0,sizeof(sense_weather_ui.next_bounds));
+ unsigned active=0;
+ for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
+  sense_pose p={0};
+  if(sense_sample(&sense_weather_ui.timeline,i,now,&p)&&p.opacity){
+   sense_weather_ui.next_poses[i]=p;sense_weather_ui.next_visible[i]=1;++active;
+   sense_weather_track_bounds(&layer,sense_weather_ui.timeline.tracks[i].kind,&p,&sense_weather_ui.next_bounds[i]);
+  }else sense_weather_ui.next_poses[i]=p;
+ }
+ sense_weather_invalidate();
+ memcpy(sense_weather_ui.poses,sense_weather_ui.next_poses,sizeof(sense_weather_ui.poses));
+ memcpy(sense_weather_ui.bounds,sense_weather_ui.next_bounds,sizeof(sense_weather_ui.bounds));
+ memcpy(sense_weather_ui.visible,sense_weather_ui.next_visible,sizeof(sense_weather_ui.visible));
+ for(unsigned i=0;i<sense_weather_ui.timeline.count;i++)sense_weather_ui.cached_kind[i]=sense_weather_ui.timeline.tracks[i].kind;
+ sense_weather_ui.cached_count=sense_weather_ui.timeline.count;
+ sense_weather_ui.active_particles=(uint8_t)(active>255u?255u:active);
+ sense_weather_ui.frame=now;++sense_weather_ui.frame_id;
+}
+static void sense_weather_set_end(void){
+ sense_weather_ui.end=0;
+ for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
+  const sense_track *p=&sense_weather_ui.timeline.tracks[i];
+  uint32_t end=p->begin+p->duration*p->repeats;
+  if(p->kind==SENSE_LIGHTNING)end+=17000;
+  if(end>sense_weather_ui.end)sense_weather_ui.end=end;
+ }
 }
 static void sense_weather_draw(lv_event_t *e) {
+  uint32_t draw_start=screen_ui_now_us();
   lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(e);
   lv_area_t a;lv_obj_get_coords(lv_event_get_target(e),&a);
   int w=lv_area_get_width(&a),h=lv_area_get_height(&a);
   sense_assets_frame(sense_weather_ui.timeline.count);
+  if(sense_weather_ui.last_draw_frame_id!=sense_weather_ui.frame_id){sense_weather_ui.last_draw_frame_id=sense_weather_ui.frame_id;sense_weather_perf_frame(lv_tick_get(),sense_weather_ui.active_particles);}
   /* All weather is in front of the widgets. Preserve internal depth order:
    * clouds and frost, then precipitation, glass, lightning and wiper. */
   static const uint8_t order[]={SENSE_CLOUD,SENSE_RAIN_CLOUD,SENSE_FROST,SENSE_ICICLE,
@@ -1418,12 +1497,10 @@ static void sense_weather_draw(lv_event_t *e) {
      SENSE_RAIN,SENSE_SNOW,SENSE_GLASS,SENSE_LIGHTNING,SENSE_WIPER};
   for(unsigned k=0;k<sizeof(order);k++)for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
     if(sense_weather_ui.timeline.tracks[i].kind!=order[k])continue;
-    sense_pose p;
-    if(!sense_sample(&sense_weather_ui.timeline,i,sense_weather_ui.frame,&p)||!p.opacity)continue;
+    if(!sense_weather_ui.visible[i])continue;
+    sense_pose p=sense_weather_ui.poses[i];
     int x=a.x1+p.x*w/500,y=a.y1+p.y*h/280;
-    lv_area_t bounds;
-    sense_weather_track_bounds(&a,order[k],&p,&bounds);
-    if(!sense_area_intersects(&bounds,ctx->clip_area))continue;
+    if(!sense_area_intersects(&sense_weather_ui.bounds[i],ctx->clip_area))continue;
     unsigned alpha=p.opacity;
     unsigned asset=0,zoom=256;
     switch(order[k]){
@@ -1495,12 +1572,16 @@ static void sense_weather_draw(lv_event_t *e) {
       sense_rect(ctx,a.x1,a.y1,w,h,0xd9f3ff,alpha,0);break;
     }
   }
+  uint32_t pixels=(uint32_t)lv_area_get_width(ctx->clip_area)*(uint32_t)lv_area_get_height(ctx->clip_area);
+  sense_weather_perf_record(screen_ui_now_us()-draw_start,pixels);
 }
+#include "weather_cycle.h"
+static weather_cycle home_cycle;
 static bool sense_weather_stop(void) {
   bool changed=sense_weather_ui.layer!=NULL;
   if(sense_weather_ui.timer)lv_timer_del(sense_weather_ui.timer);
   if(sense_weather_ui.layer)lv_obj_del(sense_weather_ui.layer);
-  sense_assets_tracks(0);
+  sense_assets_tracks(0);sense_weather_perf_reset();
   memset(&sense_weather_ui,0,sizeof(sense_weather_ui));return changed;
 }
 /* Warm the active scene progressively, including delayed lightning/wiper
@@ -1521,36 +1602,29 @@ static void sense_weather_prefetch(void){
   if((kinds&(1u<<SENSE_WIPER))&&sense_assets_prefetch(SENSE_ASSET_STREAKS,SENSE_ASSET_STREAKS))return;
   if(kinds&(1u<<SENSE_ICICLE))(void)sense_assets_prefetch(SENSE_ASSET_ICICLE_1,SENSE_ASSET_ICICLE_3);
 }
-static void sense_weather_tick(lv_timer_t *timer) {
-  uint32_t now=lv_tick_get();
-  uint32_t elapsed=now-sense_weather_ui.timeline.start;
-  if(elapsed>=sense_weather_ui.end){
-    if(elapsed<sense_weather_ui.end+2000u){
-      lv_obj_add_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);return;
-    }
-    sense_start(&sense_weather_ui.timeline,(uint8_t)(sense_weather_ui.key&255u),
-                (sense_weather_ui.key&256u)!=0,now,(uint16_t)now,true);
-    sense_weather_ui.end=0;
-    for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
-      const sense_track *p=&sense_weather_ui.timeline.tracks[i];
-      uint32_t end=p->begin+p->duration*p->repeats;
-      if(p->kind==SENSE_LIGHTNING)end+=17000;
-      if(end>sense_weather_ui.end)sense_weather_ui.end=end;
-    }
-    lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);
-    lv_obj_invalidate(sense_weather_ui.layer);
-  }
-  (void)timer;
-  sense_weather_prefetch();
-  uint32_t previous=sense_weather_ui.frame;
-  sense_weather_ui.frame=now;
-  sense_weather_invalidate(previous,now);
+static void sense_weather_tick(lv_timer_t *timer){
+ uint32_t now=lv_tick_get();
+ if(sense_weather_ui.mode==SCREEN_WEATHER_PERFORMANCE_AUTO&&!lv_obj_has_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN)){
+  sense_weather_perf_stats stats;sense_weather_perf_get(&stats);
+  uint32_t draw_us=stats.draw_total_us-sense_weather_ui.last_draw_total_us,pixels=stats.draw_pixels-sense_weather_ui.last_draw_pixels;
+  sense_weather_ui.last_draw_total_us=stats.draw_total_us;sense_weather_ui.last_draw_pixels=stats.draw_pixels;
+  uint16_t next=sense_weather_auto_interval(sense_weather_ui.interval_ms,draw_us,pixels,&sense_weather_ui.auto_stable,&sense_weather_ui.auto_overload);
+  if(next!=sense_weather_ui.interval_ms){sense_weather_ui.interval_ms=next;lv_timer_set_period(timer,next);sense_weather_perf_effective(next,sense_weather_ui.complexity);}
+ }
+ uint32_t elapsed=now-sense_weather_ui.timeline.start;
+ if(elapsed>=sense_weather_ui.end){
+  sense_start_quality(&sense_weather_ui.timeline,(uint8_t)(sense_weather_ui.key&255u),(sense_weather_ui.key&256u)!=0,now,(uint16_t)now,true,sense_weather_ui.complexity);
+  sense_weather_set_end();
+  sense_assets_tracks(sense_weather_ui.timeline.count);
+  lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_HIDDEN);
+ }
+ (void)timer;sense_weather_prefetch();sense_weather_prepare_frame(now);
 }
 static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
-  if(m->page!=0||m->asleep||m->ota||media.album.active||media_current(&media)||
-      !m->weather.valid||m->weather.expired)return sense_weather_stop();
+  if(m->page!=0||m->ota||media.album.active||media_current(&media)||
+      !m->weather.valid||m->weather.expired){home_cycle.play=0;return sense_weather_stop();}
   /* Full-screen foreground is exclusive to the default Sense home.
-   * Custom layouts, notifications, album, sleep and OTA keep their own surface. */
+   * Custom layouts, notifications, album and OTA keep their own surface. */
   bool clock=false,weather=false;
   for(unsigned i=0;i<m->scene.count;i++){
     const scene_item *it=&m->scene.item[i];
@@ -1558,7 +1632,7 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
     if(it->type==SC_CLOCK&&it->x==0&&it->y==0&&it->w==4&&it->h==2)clock=true;
     if(it->type==SC_WEATHER&&it->x==0&&it->y==2&&it->w==4&&it->h==1)weather=true;
   }
-  if(!clock||!weather||!sense_default_home(m))return sense_weather_stop();
+  if(!clock||!weather||!sense_default_home(m)){home_cycle.play=0;return sense_weather_stop();}
   unsigned kind=m->weather.icon;
   if(kind<1||kind>8)kind=weather_kind(m->weather.text);
   static const uint8_t codes[]={0,1,2,7,12,22,11,5,32};
@@ -1571,25 +1645,45 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   lower[n]=0;
   if(strstr(lower,"thunder")||strstr(lower,"雷"))code=15;
   bool frost=(m->weather.fields&1)&&m->weather.temperature<=-2;
+  if(m->weather_preview)home_cycle.play=0;
+  else if(!weather_running(&home_cycle,lv_tick_get(),m->play_seconds,m->quiet_minutes))
+    return sense_weather_ui.played?sense_weather_stop():false;
   unsigned key=code|(frost?256u:0);
   if(sense_weather_ui.played&&sense_weather_ui.key==key){
-    if(sense_weather_ui.layer&&lv_obj_get_child(root,-1)!=sense_weather_ui.layer){
-      lv_obj_move_foreground(sense_weather_ui.layer);return true;
+    bool changed=false;
+    if(sense_weather_ui.layer&&(sense_weather_ui.mode!=m->weather_performance.mode||
+       sense_weather_ui.complexity!=m->weather_performance.complexity||
+       (m->weather_performance.mode==SCREEN_WEATHER_PERFORMANCE_MANUAL&&sense_weather_ui.interval_ms!=m->weather_performance.interval_ms))){
+      bool density_changed=sense_weather_ui.complexity!=m->weather_performance.complexity;
+      sense_weather_ui.mode=m->weather_performance.mode;sense_weather_ui.complexity=m->weather_performance.complexity;
+      sense_weather_ui.interval_ms=sense_weather_ui.mode==SCREEN_WEATHER_PERFORMANCE_MANUAL?m->weather_performance.interval_ms:50;
+      sense_weather_ui.auto_stable=sense_weather_ui.auto_overload=0;
+      sense_weather_perf_reset();sense_weather_ui.last_draw_total_us=0;sense_weather_ui.last_draw_pixels=0;
+      if(density_changed){
+        uint32_t start=sense_weather_ui.timeline.start;
+        sense_start_quality(&sense_weather_ui.timeline,(uint8_t)(sense_weather_ui.key&255u),(sense_weather_ui.key&256u)!=0,start,(uint16_t)start,true,sense_weather_ui.complexity);
+        sense_weather_set_end();
+        sense_assets_tracks(sense_weather_ui.timeline.count);
+      }
+      lv_timer_set_period(sense_weather_ui.timer,sense_weather_ui.interval_ms);
+      sense_weather_perf_effective(sense_weather_ui.interval_ms,sense_weather_ui.complexity);
+      if(density_changed)sense_weather_prepare_frame(lv_tick_get());else lv_obj_invalidate(sense_weather_ui.layer);
+      changed=true;
     }
-    return false;
+    if(sense_weather_ui.layer&&lv_obj_get_child(root,-1)!=sense_weather_ui.layer){lv_obj_move_foreground(sense_weather_ui.layer);return true;}
+    return changed;
   }
   bool changed=sense_weather_stop();
   sense_weather_ui.key=key;sense_weather_ui.played=true;
   uint32_t start=lv_tick_get();
-  sense_start(&sense_weather_ui.timeline,(uint8_t)code,frost,start,(uint16_t)start,true);
+  sense_start_quality(&sense_weather_ui.timeline,(uint8_t)code,frost,start,(uint16_t)start,true,m->weather_performance.complexity);
   if(!sense_weather_ui.timeline.count)return changed;
-  for(unsigned i=0;i<sense_weather_ui.timeline.count;i++){
-    const sense_track *p=&sense_weather_ui.timeline.tracks[i];
-    uint32_t end=p->begin+p->duration*p->repeats;
-    if(p->kind==SENSE_LIGHTNING)end+=17000;
-    if(end>sense_weather_ui.end)sense_weather_ui.end=end;
-  }
+  sense_weather_set_end();
   sense_assets_tracks(sense_weather_ui.timeline.count);
+  sense_weather_perf_reset();sense_weather_ui.mode=m->weather_performance.mode;
+  sense_weather_ui.complexity=m->weather_performance.complexity;
+  sense_weather_ui.interval_ms=sense_weather_ui.mode==SCREEN_WEATHER_PERFORMANCE_MANUAL?m->weather_performance.interval_ms:50;
+  sense_weather_perf_effective(sense_weather_ui.interval_ms,sense_weather_ui.complexity);
   sense_weather_ui.frame=start;
   sense_weather_ui.layer=box(root,0,0,SCREEN_WIDTH,SCREEN_HEIGHT,0,0);
   lv_obj_set_style_bg_opa(sense_weather_ui.layer,LV_OPA_TRANSP,0);
@@ -1597,15 +1691,178 @@ static bool sense_weather_update(lv_obj_t *root,const screen_model *m) {
   lv_obj_clear_flag(sense_weather_ui.layer,LV_OBJ_FLAG_CLICK_FOCUSABLE);
   lv_obj_move_foreground(sense_weather_ui.layer);
   lv_obj_add_event_cb(sense_weather_ui.layer,sense_weather_draw,LV_EVENT_DRAW_MAIN,NULL);
-  sense_weather_ui.timer=lv_timer_create(sense_weather_tick,50,NULL);
+  sense_weather_ui.timer=lv_timer_create(sense_weather_tick,sense_weather_ui.interval_ms,NULL);
   if(!sense_weather_ui.timer){sense_weather_stop();return changed;}
+  sense_weather_prepare_frame(start);
   return true;
 }
 static bool native_album_visible(const screen_model *m) {
   return (media.album.active || m->page==5) && media.album_id && media.decoded_id==media.album_id &&
          !media_current(&media) && !media.suspended && !m->ota;
 }
+static lv_obj_t *album_image_clip(lv_obj_t *parent,const lv_img_dsc_t *descriptor,
+                                  int x,int y,int w,int h,int image_x,int image_y) {
+  lv_obj_t *clip=box(parent,x,y,w,h,0,0);
+  lv_obj_set_style_bg_opa(clip,LV_OPA_TRANSP,0);
+  lv_obj_clear_flag(clip,LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_t *image=lv_img_create(clip);
+  lv_img_set_src(image,descriptor);
+  lv_img_set_antialias(image,false);
+  lv_obj_set_pos(image,image_x,image_y);
+  lv_obj_clear_flag(image,LV_OBJ_FLAG_CLICKABLE);
+  return clip;
+}
+static void album_transition_abort(void) {
+  if(album_fx.timer){lv_timer_del(album_fx.timer);album_fx.timer=NULL;}
+  if(album_layer){lv_obj_del(album_layer);album_layer=NULL;}
+  album_image=NULL;
+  memset(&album_fx,0,sizeof(album_fx));
+}
+static void album_transition_finish(void) {
+  if(album_fx.timer){lv_timer_del(album_fx.timer);album_fx.timer=NULL;}
+  if(album_layer) {
+    lv_obj_clean(album_layer);
+    album_image=picture(album_layer,&album_image_descriptor,media.pixels,480,854,0,0,480,854,false);
+  }
+  album_crc=media.pixel_crc;
+  media.transition_pending=false;
+  memset(&album_fx,0,sizeof(album_fx));
+}
+static unsigned album_transition_local(uint32_t elapsed,unsigned delay,unsigned duration) {
+  if(elapsed<=delay)return 0;
+  unsigned t=elapsed-delay;
+  if(t>=duration)return 1000;
+  return t*1000u/duration;
+}
+static void album_transition_tick(lv_timer_t *timer) {
+  (void)timer;
+  if(!album_layer||!album_fx.duration_ms){album_transition_abort();return;}
+  uint32_t elapsed=lv_tick_get()-album_fx.started;
+  unsigned p=elapsed>=album_fx.duration_ms?1000u:elapsed*1000u/album_fx.duration_ms;
+  switch(album_fx.effect) {
+    case ALBUM_TRANSITION_CROSSFADE:
+      lv_obj_set_style_opa(album_fx.new_clip,(lv_opa_t)(p*255u/1000u),0);
+      break;
+    case ALBUM_TRANSITION_SLIDE_LEFT:
+      lv_obj_set_pos(album_fx.new_image,(int)(480u*(1000u-p)/1000u),0);
+      break;
+    case ALBUM_TRANSITION_SLIDE_UP:
+      lv_obj_set_pos(album_fx.new_image,0,(int)(854u*(1000u-p)/1000u));
+      break;
+    case ALBUM_TRANSITION_WIPE_LEFT:
+      lv_obj_set_width(album_fx.new_clip,(int)(480u*p/1000u));
+      break;
+    case ALBUM_TRANSITION_WIPE_DOWN:
+      lv_obj_set_height(album_fx.new_clip,(int)(854u*p/1000u));
+      break;
+    case ALBUM_TRANSITION_BLINDS:
+    case ALBUM_TRANSITION_CHECKERBOARD:
+      for(unsigned i=0;i<album_fx.part_count;i++) {
+        unsigned q=album_transition_local(elapsed,album_fx.part_delay[i],album_fx.duration_ms);
+        if(album_fx.effect==ALBUM_TRANSITION_BLINDS)
+          lv_obj_set_height(album_fx.parts[i],(int)(album_fx.part_size[i]*q/1000u));
+        else
+          lv_obj_set_style_opa(album_fx.parts[i],(lv_opa_t)(q*255u/1000u),0);
+      }
+      break;
+    case ALBUM_TRANSITION_CENTER_OUT: {
+      int w=(int)(480u*p/1000u),h=(int)(854u*p/1000u);
+      int x=(480-w)/2,y=(854-h)/2;
+      lv_obj_set_pos(album_fx.new_clip,x,y);lv_obj_set_size(album_fx.new_clip,w,h);
+      lv_obj_set_pos(album_fx.new_image,-x,-y);
+      break;
+    }
+    case ALBUM_TRANSITION_EDGE_IN: {
+      int w=(int)(480u*(1000u-p)/1000u),h=(int)(854u*(1000u-p)/1000u);
+      int x=(480-w)/2,y=(854-h)/2;
+      lv_obj_set_pos(album_fx.old_clip,x,y);lv_obj_set_size(album_fx.old_clip,w,h);
+      lv_obj_set_pos(album_fx.old_image,-x,-y);
+      break;
+    }
+    case ALBUM_TRANSITION_ZOOM_FADE:
+      lv_img_set_zoom(album_fx.new_image,(uint16_t)(230u+26u*p/1000u));
+      lv_obj_set_style_opa(album_fx.new_clip,(lv_opa_t)(p*255u/1000u),0);
+      break;
+    default:
+      album_transition_finish();return;
+  }
+  if(elapsed>=album_fx.duration_ms) {
+    unsigned tail=0;
+    for(unsigned i=0;i<album_fx.part_count;i++)
+      if(album_fx.part_delay[i]>tail)tail=album_fx.part_delay[i];
+    if(elapsed>=album_fx.duration_ms+tail)album_transition_finish();
+  }
+}
+static bool album_transition_start(lv_obj_t *root) {
+  unsigned effect=media.transition_effect;
+  if(effect<ALBUM_TRANSITION_CROSSFADE||effect>ALBUM_TRANSITION_ZOOM_FADE)return false;
+  album_transition_abort();
+  album_layer=box(root,0,0,480,854,0,0);
+  album_old_descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=480,.h=854},
+      .data_size=480u*854u*2u,.data=(const uint8_t *)stream.pixels};
+  album_new_descriptor=(lv_img_dsc_t){.header={.cf=LV_IMG_CF_TRUE_COLOR,.w=480,.h=854},
+      .data_size=480u*854u*2u,.data=(const uint8_t *)media.pixels};
+  album_fx.effect=(uint8_t)effect;
+  album_fx.duration_ms=media.transition_duration_ms?media.transition_duration_ms:300;
+  album_fx.started=lv_tick_get();
+  if(effect==ALBUM_TRANSITION_EDGE_IN) {
+    album_fx.new_clip=album_image_clip(album_layer,&album_new_descriptor,0,0,480,854,0,0);
+    album_fx.new_image=lv_obj_get_child(album_fx.new_clip,0);
+    album_fx.old_clip=album_image_clip(album_layer,&album_old_descriptor,0,0,480,854,0,0);
+    album_fx.old_image=lv_obj_get_child(album_fx.old_clip,0);
+  } else {
+    album_fx.old_clip=album_image_clip(album_layer,&album_old_descriptor,0,0,480,854,0,0);
+    album_fx.old_image=lv_obj_get_child(album_fx.old_clip,0);
+    if(effect==ALBUM_TRANSITION_BLINDS) {
+      const unsigned strips=8;
+      for(unsigned i=0;i<strips;i++) {
+        int y=(int)(854u*i/strips),h=(int)(854u*(i+1)/strips)-y;
+        lv_obj_t *clip=album_image_clip(album_layer,&album_new_descriptor,0,y,480,0,0,-y);
+        album_fx.parts[i]=clip;album_fx.part_size[i]=(int16_t)h;
+        album_fx.part_delay[i]=(uint16_t)(i*24u);
+      }
+      album_fx.part_count=strips;
+      album_fx.new_image=lv_obj_get_child(album_fx.parts[0],0);
+      album_fx.new_clip=album_fx.parts[0];
+    } else if(effect==ALBUM_TRANSITION_CHECKERBOARD) {
+      const unsigned cols=4,rows=6,total=cols*rows;
+      for(unsigned i=0;i<total;i++) {
+        unsigned col=i%cols,row=i/cols;
+        int x=(int)(480u*col/cols),y=(int)(854u*row/rows);
+        int w=(int)(480u*(col+1)/cols)-x,h=(int)(854u*(row+1)/rows)-y;
+        lv_obj_t *clip=album_image_clip(album_layer,&album_new_descriptor,x,y,w,h,-x,-y);
+        lv_obj_set_style_opa(clip,LV_OPA_TRANSP,0);
+        album_fx.parts[i]=clip;album_fx.part_delay[i]=(uint16_t)(((i*7u)%total)*12u);
+      }
+      album_fx.part_count=total;
+      album_fx.new_clip=album_fx.parts[0];album_fx.new_image=lv_obj_get_child(album_fx.new_clip,0);
+    } else {
+      int w=480,h=854,x=0,y=0,ix=0,iy=0;
+      if(effect==ALBUM_TRANSITION_CENTER_OUT){w=0;h=0;x=240;y=427;ix=-240;iy=-427;}
+      if(effect==ALBUM_TRANSITION_WIPE_LEFT)w=0;
+      if(effect==ALBUM_TRANSITION_WIPE_DOWN)h=0;
+      if(effect==ALBUM_TRANSITION_SLIDE_LEFT)ix=480;
+      if(effect==ALBUM_TRANSITION_SLIDE_UP)iy=854;
+      album_fx.new_clip=album_image_clip(album_layer,&album_new_descriptor,x,y,w,h,ix,iy);
+      album_fx.new_image=lv_obj_get_child(album_fx.new_clip,0);
+      if(effect==ALBUM_TRANSITION_CROSSFADE||effect==ALBUM_TRANSITION_ZOOM_FADE)
+        lv_obj_set_style_opa(album_fx.new_clip,LV_OPA_TRANSP,0);
+      if(effect==ALBUM_TRANSITION_ZOOM_FADE)lv_img_set_zoom(album_fx.new_image,230);
+    }
+  }
+  album_image=album_fx.new_image;
+  album_crc=media.pixel_crc;
+  media.transition_pending=false;
+  album_fx.timer=lv_timer_create(album_transition_tick,20,NULL);
+  if(!album_fx.timer){album_transition_finish();return false;}
+  album_transition_tick(album_fx.timer);
+  return true;
+}
+
 bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_lit) {
+  /* Sleep is a policy/input state, not a rendering state. Only the actual
+   * backlight going dark may suspend the visible UI; OTA remains independent. */
+  if(!backlight_lit&&!m->ota){home_cycle.play=0;clock_home_finish();sense_weather_stop();return false;}
   english=m->appearance.language==1;
   unsigned sprite_scene=m->weather.icon?m->weather.icon:weather_kind(m->weather.text);
   sense_assets_select(sprite_scene|(m->page<<8)|(sense_night(m)?65536u:0));
@@ -1614,18 +1871,11 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   static lv_obj_t *network,*battery_fill,*charging,*header_date;
   static bool network_on,battery_valid,battery_charging;
   static unsigned battery_percent;
-  static lv_obj_t *album_layer,*album_image;
-  static uint32_t album_crc;
   lv_obj_t *root=lv_scr_act();
-  /* A dimmed screen is still visible. Keep native album frames and removal
-   * of a previously rendered album layer current without waking the screen,
-   * changing its brightness, or resuming other sleeping UI updates. */
-  if(m->asleep||m->ota||media.album.active||m->page!=0){clock_home_finish();sense_weather_stop();}
-  if(m->asleep&&!m->ota && !(backlight_lit && (media.album.active || m->page==5) &&
-       (native_album_visible(m)||album_layer)))return false;
+  if(m->ota||media.album.active||m->page!=0){home_cycle.play=0;clock_home_finish();sense_weather_stop();}
   uint64_t hash=structure_hash(m);
   bool rebuild=!have||hash!=previous||!lv_obj_get_child_cnt(root),changed=rebuild;
-  if(rebuild){previous=hash;have=true;clock_home_reset();sense_weather_stop();lv_obj_clean(root);memset(visible,0,sizeof(visible));album_layer=album_image=NULL;}
+  if(rebuild){previous=hash;have=true;clock_home_reset();sense_weather_stop();album_transition_abort();lv_obj_clean(root);memset(visible,0,sizeof(visible));album_layer=album_image=NULL;}
   appearance=&m->appearance;custom=NULL;
   BG=appearance_color(appearance,AP_CANVAS);CARD=appearance_color(appearance,AP_BACKGROUND);
   INK=appearance_color(appearance,AP_VALUE);MUTED=appearance_color(appearance,AP_UNIT);GRID=appearance_color(appearance,AP_LINE);
@@ -1714,9 +1964,17 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
   bool album_wait=media.album.active && !media.album_id && !notice && !media.suspended && !m->ota;
   if (album_frame || album_wait) {
     if (album_layer && (!!album_image != album_frame)) {
-      lv_obj_del(album_layer);album_layer=album_image=NULL;changed=true;
+      album_transition_abort();changed=true;
     }
-    if (!album_layer) {
+    if(album_frame && media.transition_pending) {
+      if(album_transition_start(root))changed=true;
+      else {
+        album_transition_abort();
+        album_layer=box(root,0,0,480,854,0,0);
+        album_image=picture(album_layer,&album_image_descriptor,media.pixels,480,854,0,0,480,854,false);
+        album_crc=media.pixel_crc;media.transition_pending=false;changed=true;
+      }
+    } else if (!album_layer) {
       album_layer=box(root,0,0,480,854,0,0);
       if(album_frame)album_image=picture(album_layer,&album_image_descriptor,media.pixels,480,854,0,0,480,854,false);
       else label(album_layer,20,384,440,80,english?"Photo album":"电子相册",&zh32,0xffffff);
@@ -1726,7 +1984,7 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
       lv_obj_invalidate(album_image);changed=true;
     }
   } else if (album_layer) {
-    lv_obj_del(album_layer);album_layer=album_image=NULL;changed=true;
+    album_transition_abort();changed=true;
   }
   changed=sense_weather_update(root,m)||changed;
   changed=notification_ui(root,m,rebuild)||changed;
@@ -1734,5 +1992,5 @@ bool screen_ui_lit(const screen_model *m,uint32_t now,bool demo,bool backlight_l
 }
 
 bool screen_ui(const screen_model *m,uint32_t now,bool demo) {
-  return screen_ui_lit(m,now,demo,false);
+  return screen_ui_lit(m,now,demo,!m->asleep||m->ota);
 }

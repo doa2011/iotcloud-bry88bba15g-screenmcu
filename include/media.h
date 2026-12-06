@@ -24,7 +24,10 @@ typedef struct {
   unsigned history_next;
   uint32_t active, revision, decoded, decode_errors, pixel_crc, now, last_tick;
   uint32_t last_push_id, source_error;
-  uint32_t album_id, decoded_id;
+  uint32_t album_id, decoded_id, previous_pixel_crc;
+  uint8_t transition_effect;
+  uint16_t transition_duration_ms;
+  bool transition_pending;
   album_mode album;
   album_view album_view_state;
   uint16_t width, height;

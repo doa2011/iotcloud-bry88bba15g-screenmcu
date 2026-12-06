@@ -126,10 +126,18 @@ static void native_album_page(void) {
  assert(screen_ui(&model,120000,false));draw();
  for(unsigned i=0;i<480*854;i++)assert(frame[i]==lv_color_hex(0x12a060).full);
  artifact("native-album-green");
+ memcpy(stream.pixels,media.pixels,480u*854u*2u);
  media.album_id=12;media.decoded_id=12;
  for(unsigned i=0;i<480*854;i++)media.pixels[i]=lv_color_hex(0x9040c0).full;
  media.pixel_crc=media_crc32(media.pixels,480*854*2);
+ media.transition_pending=true;media.transition_effect=ALBUM_TRANSITION_CROSSFADE;
+ media.transition_duration_ms=100;
  assert(screen_ui(&model,120001,false));draw();
+ assert(frame[100*480+100]==lv_color_hex(0x12a060).full);
+ lv_tick_inc(50);lv_timer_handler();draw();
+ assert(frame[100*480+100]!=lv_color_hex(0x12a060).full);
+ assert(frame[100*480+100]!=lv_color_hex(0x9040c0).full);
+ lv_tick_inc(100);lv_timer_handler();draw();
  for(unsigned i=0;i<480*854;i++)assert(frame[i]==lv_color_hex(0x9040c0).full);
  model.page=0;assert(screen_ui(&model,120002,false));draw();
  assert(find(lv_scr_act(),"空气"));
@@ -601,7 +609,7 @@ static void sense_asset_icon_render(void) {
  sense_assets_unmount();assert(screen_ui(&model,130000,false));draw();
 }
 static void sense_weather_render(void) {
- screen_init(&model);model.page=0;model.clock_valid=true;
+ screen_init(&model);model.quiet_minutes=0;model.page=0;model.clock_valid=true;
  model.hour=10;model.minute=38;model.second=26;model.local_day=20000;
  model.weather.valid=true;model.weather.fields=1;model.weather.temperature=26;
  model.weather.icon=4;strcpy(model.weather.text,"Moderate rain");
@@ -646,6 +654,21 @@ static void sense_weather_render(void) {
  assert(memcmp(image,frame,sizeof(frame)));
  memcpy(image,frame,sizeof(frame));lv_obj_invalidate(lv_scr_act());draw();
  assert(!memcmp(image,frame,sizeof(frame)));
+ /* A nonzero sleep brightness retains the live foreground and flip clock.
+  * Going fully dark cancels them; changing PWM alone resumes the current UI. */
+ lv_obj_t *dim_layer=lv_obj_get_child(lv_scr_act(),-1);
+ assert(dim_layer&&lv_obj_get_width(dim_layer)==SCREEN_WIDTH);
+ htc_advance(500);model.asleep=true;model.second++;
+ assert(screen_ui_lit(&model,130800,false,true));draw();
+ assert(lv_obj_get_child(lv_scr_act(),-1)==dim_layer);
+ assert(lv_anim_count_running()>0);
+ memcpy(image,frame,sizeof(frame));lv_tick_inc(150);lv_timer_handler();draw();
+ assert(memcmp(image,frame,sizeof(frame)));
+ model.second++;assert(!screen_ui_lit(&model,130900,false,false));
+ assert(lv_anim_count_running()==0);
+ assert(screen_ui_lit(&model,130900,false,true));draw();
+ assert(model.asleep);
+ model.asleep=false;
  model.weather.expired=true;assert(screen_ui(&model,131000,false));draw();
  model.page=1;assert(screen_ui(&model,132000,false));draw();
 }
@@ -738,8 +761,10 @@ int main(void) {
  assert(screen_ui(&model,150000,false));draw();
  assert(!screen_ui(&model,151000,false));model.minute++;
  assert(screen_ui(&model,151000,false));draw();
- model.asleep=true;model.minute++;assert(!screen_ui(&model,152000,false));
- model.asleep=false;assert(screen_ui(&model,152000,false));draw();
+ model.asleep=true;model.minute++;assert(!screen_ui_lit(&model,152000,false,false));
+ assert(screen_ui_lit(&model,152000,false,true));draw();assert(model.asleep);
+ model.minute++;assert(screen_ui_lit(&model,153000,false,true));draw();
+ model.asleep=false;model.minute++;assert(screen_ui(&model,154000,false));draw();
  scene(SC_VALUE,2,2);model.scene.item[0].binding=SC_BIND_EXTERNAL;
  model.data[0]=(scene_data){.id=1,.count=1,.valid=true,.at=150000,.ttl=10000,.values={12}};
  assert(screen_ui(&model,150000,false));draw();

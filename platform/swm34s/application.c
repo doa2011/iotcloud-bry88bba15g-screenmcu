@@ -966,6 +966,7 @@ void screen_start(void) {
   sense_install=(sense_install_state){.read=board_nor_read,.write=board_sense_write,.erase=board_sense_erase};
   stage(STAGE_LVGL);
   lv_init();
+  screen_ui_set_time_source(board_time_us);
   board_lvgl_tick_start();
   display_dma_init();
   /* Serialize pixel drawing and DMA reads to avoid three concurrent SDRAM
@@ -1018,7 +1019,7 @@ void screen_start(void) {
            next_sample = board_ms, next_cal = board_ms, next_status = board_ms;
   unsigned reported_page=~0u;bool reported_asleep=true;
   unsigned rendered_page = ~0u;
-  bool rendered_asleep = true;
+  bool rendered_asleep = true, rendered_lit = false;
   uint32_t rendered_layout = 0, rendered_appearance = 0;
   bool rendered_wallpaper = false;
   unsigned rendered_font_state=~0u;uint32_t rendered_font_crc=0;
@@ -1045,13 +1046,13 @@ void screen_start(void) {
     if (media.album.active || (runtime.model.page==5 && media.album_id)) stream_visible=false;
     media_board_socket_poll();
     media_source_poll(&media_source,&media,&stream,now,stream_visible,
-      board_backlight_percent()&&!runtime.model.asleep&&!media_busy,media_link_state.ready);
+      board_backlight_percent()&&!runtime.model.ota&&!media_busy,media_link_state.ready);
     control_check();
     /* Only home weather can borrow the common album/notification RGB arena.
      * Decode entry also revokes the lease synchronously, including UART
      * commands handled before the next iteration of this loop. */
     media_sense_cache(&media,!media_busy&&!maintenance_media_blocked(&maintenance)&&
-      !runtime.model.ota&&runtime.model.page==0&&!runtime.model.asleep&&
+      !runtime.model.ota&&runtime.model.page==0&&
       board_backlight_percent()&&
       !media.active&&!media.album.active&&!media_current(&media));
     if (!maintenance_media_blocked(&maintenance)) {
@@ -1062,7 +1063,7 @@ void screen_start(void) {
       if(!media_busy&&!media.active&&!font_bank.active&&!wallpaper.active&&
          !wallpaper.loading&&!wallpaper.reading&&
          screen_font_resources.state!=RESOURCE_LOADING&&
-         runtime.model.page==0&&!runtime.model.asleep&&board_backlight_percent()&&
+         runtime.model.page==0&&!runtime.model.ota&&board_backlight_percent()&&
          !media.album.active&&!media_current(&media)){
         if(sense_assets_poll())lv_obj_invalidate(lv_scr_act());
       }
@@ -1132,7 +1133,8 @@ void screen_start(void) {
       runtime.model.battery_percent = battery_permille(mv) / 10;
     }
     static uint32_t rendered_media,rendered_stream,rendered_sense;
-    if (rendered_sense!=sense_assets_generation()||rendered_media!=media.revision||rendered_stream!=stream.revision||diag_redraw || (int32_t)(now - next_render) >= 0 ||
+    const bool render_lit = board_backlight_percent()!=0 || runtime.model.ota;
+    if (rendered_lit != render_lit || rendered_sense!=sense_assets_generation()||rendered_media!=media.revision||rendered_stream!=stream.revision||diag_redraw || (int32_t)(now - next_render) >= 0 ||
         rendered_page != runtime.model.page ||
         rendered_asleep != runtime.model.asleep ||
         rendered_layout != runtime.model.scene.revision ||
@@ -1147,20 +1149,26 @@ void screen_start(void) {
       rendered_media=media.revision;rendered_stream=stream.revision;rendered_sense=sense_assets_generation();
       rendered_page = runtime.model.page;
       rendered_asleep = runtime.model.asleep;
+      rendered_lit = render_lit;
       rendered_layout = runtime.model.scene.revision;
       rendered_appearance = runtime.model.appearance.revision;
       rendered_wallpaper = wallpaper.ready;
       if(rendered_font_state!=screen_font_resources.state||rendered_font_crc!=screen_font_resources.crc)screen_ui_font_invalidate();
       rendered_font_state=screen_font_resources.state;rendered_font_crc=screen_font_resources.crc;
       stage(STAGE_RENDER);
-      screen_ui_lit(&runtime.model, now, false, board_backlight_percent()!=0 && !maintenance_media_blocked(&maintenance));
+      screen_ui_lit(&runtime.model, now, false, render_lit);
     }
-    screen_startup_ui(&runtime.model,board_ms);
-    lv_timer_handler();
+    /* Stop software rendering/flush while the panel is dark, but keep the
+     * communication, sensor, input, RTC and maintenance loop alive. A PWM
+     * transition triggers an immediate render above even if policy is unchanged. */
+    if(render_lit){
+      screen_startup_ui(&runtime.model,board_ms);
+      lv_timer_handler();
+    }
     /* Complete the final strip before reporting presentation or starting the
      * next foreground media decode. Strip drawing and DMA remain serialized. */
     while (!display_flush_poll()) { board_watchdog_feed(); board_idle(); }
-    if(media_current(&media)&&!runtime.model.asleep&&!runtime.model.ota&&board_backlight_percent())media_present(&media);
+    if(media_current(&media)&&!runtime.model.ota&&board_backlight_percent())media_present(&media);
     control_check();
     stage(STAGE_NORMAL);
     board_watchdog_feed();

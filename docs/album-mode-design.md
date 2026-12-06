@@ -65,3 +65,27 @@ configured; double-click goes home and single-click (if enabled) goes next.
 Dedicated album backlight policy is evaluated independently in the board loop.
 The first frame is optional on start; a placeholder appears until it arrives.
 ESP32 API, persistence, WebUI and HA integration are not yet implemented.
+
+
+## Album photo transitions
+
+The dedicated album policy also controls a transition engine. The wire policy is
+backward compatible with the original eight-byte policy payload; protocol v7
+adds a transition ID and duration (100–1500 ms), and extends only the opt-in
+album status tail. Legacy 20-byte status readers remain unchanged.
+
+Transition IDs are stable: 0 none, 1 crossfade, 2 slide-left, 3 slide-up,
+4 horizontal wipe, 5 vertical wipe, 6 blinds, 7 checkerboard, 8 center-out,
+9 edge-in, 10 zoom-fade, and 11 mixed-random. Mixed-random chooses among the
+ten effects and avoids repeating the immediately previous effect.
+
+The MCU retains the previous decoded RGB565 photo while decoding the next one.
+The transition renderer uses clipped LVGL image objects over those two frames;
+it never decodes or scales a photo during the animation. The normal photo is
+kept visible until the next JPEG has decoded successfully. A failed decode
+restores the previous image and does not start a transition. The UI controls
+and settings are persisted by the ESP32 and restored to protocol-v7 MCUs.
+
+
+## Runtime UART baud renegotiation for the album
+The media link now accepts MEDIA_BAUD after normal startup when the current binary link is healthy, while continuing to reject changes during maintenance, an existing baud phase, or a lost link. The MCU still performs the existing BAUD_READY → timed switch → probe echo → BAUD_CONFIRM handshake. This is required when entering dedicated album mode from an already-running 115200 link; ESP32-only retry logic cannot change the MCU UART divider.

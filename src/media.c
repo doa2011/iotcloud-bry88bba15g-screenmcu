@@ -106,9 +106,40 @@ static bool decode_image(screen_media *m, uint32_t id) {
 }
 bool media_album_restore(screen_media *m) {
   if (!m->album_id || m->active || m->suspended) return false;
+  m->transition_pending=false;
+  m->transition_effect=ALBUM_TRANSITION_NONE;
   if (m->decoded_id == m->album_id) return true;
   if (!decode_image(m, m->album_id)) return false;
   m->revision++;
+  return true;
+}
+static bool decode_album_frame(screen_media *m,uint32_t id,uint32_t seed) {
+  bool animate=m->album_id && m->decoded_id==m->album_id &&
+      m->album.policy.transition!=ALBUM_TRANSITION_NONE &&
+      (stream.state==STREAM_OFF||stream.state==STREAM_PAUSED) && !stream.ready;
+  m->transition_pending=false;
+  m->transition_effect=ALBUM_TRANSITION_NONE;
+  if(animate) {
+    /* The album and camera own the foreground exclusively. Borrow the idle
+     * stream RGB arena only after the stream is stopped; invalidate its old
+     * geometry so the camera must publish a fresh frame on its next start. */
+    stream.width=stream.height=0;
+    stream.pixel_crc=0;
+    stream.revision++;
+    memcpy(stream.pixels,m->pixels,
+           MEDIA_WIDTH_MAX*MEDIA_HEIGHT_MAX*sizeof(uint16_t));
+    m->previous_pixel_crc=m->pixel_crc;
+  }
+  if(!decode_image(m,id)) {
+    if(m->album_id)media_album_restore(m);
+    return false;
+  }
+  m->album_id=id;
+  if(animate) {
+    m->transition_effect=album_mode_choose_transition(&m->album,seed^id^m->previous_pixel_crc);
+    m->transition_duration_ms=m->album.policy.transition_ms;
+    m->transition_pending=m->transition_effect!=ALBUM_TRANSITION_NONE;
+  }
   return true;
 }
 static unsigned update_notice(screen_media *m, const uint8_t *p, size_t n) {
@@ -210,6 +241,7 @@ unsigned media_select(screen_media *m, unsigned index) {
   if (index > MEDIA_STACK || (index && !media_at(m, index)))
     return MEDIA_RANGE;
   m->tap_pending = false;
+  m->transition_pending=false;
   if (!index) {
     m->active = 0;
     m->presented = false;
@@ -322,13 +354,7 @@ unsigned media_command(screen_media *m, const uint8_t *p, size_t n) {
     /* Native album frames are exact screen size. No scaled intermediate. */
     if (im->width != MEDIA_WIDTH_MAX || im->height != MEDIA_HEIGHT_MAX) return MEDIA_RANGE;
     if (m->album_id == id && m->decoded_id == id) return MEDIA_OK;
-    if (!decode_image(m, id)) {
-      /* LCD scans its own completed frame; restore the prior RGB arena before
-       * the next LVGL draw. Never publish a failed JPEG as current. */
-      if (m->album_id) media_album_restore(m);
-      return MEDIA_DECODE;
-    }
-    m->album_id = id;
+    if (!decode_album_frame(m,id,m->now^id)) return MEDIA_DECODE;
     m->revision++;
     return MEDIA_OK;
   }
@@ -608,7 +634,7 @@ size_t media_status(const screen_media *m, uint8_t *p, size_t cap) {
   p[28] = MEDIA_QUEUE;
   p[29] = MEDIA_IMAGE_SLOTS;
   p[30] = MEDIA_STACK;
-  p[31] = 6; /* Dedicated album; opt-in status tail, legacy length unchanged. */
+  p[31] = 7; /* Dedicated album transition policy; opt-in status tail. */
   media_put32(p + 32, m->last_push_id);
   media_put32(p + 36, m->source_error);
   const media_notice *active = media_current(m);
@@ -641,6 +667,8 @@ size_t media_status(const screen_media *m, uint8_t *p, size_t cap) {
 
 static void album_clear_view(screen_media *m) {
   m->album_id=0;
+  m->transition_pending=false;
+  m->transition_effect=ALBUM_TRANSITION_NONE;
   m->album_view_state=ALBUM_INACTIVE;
   m->tap_pending=false;
   m->revision++;
@@ -658,9 +686,11 @@ unsigned media_album_mode_command(screen_media *m,const uint8_t *p,size_t n,
   if(!n)return MEDIA_RANGE;
   if(m->suspended)return MEDIA_BUSY;
   if(p[0]==MEDIA_ALBUM_MODE_POLICY){
-    if(n!=8 || p[1]>1)return MEDIA_RANGE;
+    if((n!=8 && n!=11) || p[1]>1)return MEDIA_RANGE;
     album_policy policy={.above_schedule=p[1]!=0,.brightness=p[2],.exit_mask=p[3],
-      .external_minutes=(uint16_t)(p[4]|p[5]<<8),.battery_minutes=(uint16_t)(p[6]|p[7]<<8)};
+      .external_minutes=(uint16_t)(p[4]|p[5]<<8),.battery_minutes=(uint16_t)(p[6]|p[7]<<8),
+      .transition=n==11?p[8]:ALBUM_TRANSITION_CROSSFADE,
+      .transition_ms=n==11?(uint16_t)(p[9]|p[10]<<8):300};
     return album_mode_configure(&m->album,&policy)?MEDIA_OK:MEDIA_RANGE;
   }
   if(n<5)return MEDIA_RANGE;
@@ -694,11 +724,8 @@ unsigned media_album_mode_command(screen_media *m,const uint8_t *p,size_t n,
     if(!im || im->state!=2)return MEDIA_NOT_FOUND;
     if(im->width!=MEDIA_WIDTH_MAX || im->height!=MEDIA_HEIGHT_MAX)return MEDIA_RANGE;
     if(m->album_id==id && m->decoded_id==id)return MEDIA_OK;
-    if(!decode_image(m,id)){
-      if(m->album_id)media_album_restore(m);
-      return MEDIA_DECODE;
-    }
-    m->album_id=id;m->revision++;return MEDIA_OK;
+    if(!decode_album_frame(m,id,now))return MEDIA_DECODE;
+    m->revision++;return MEDIA_OK;
   }
   return MEDIA_RANGE;
 }
@@ -711,5 +738,9 @@ size_t media_album_mode_status(const screen_media *m,uint8_t *p,size_t n) {
   p[12]=m->album.policy.external_minutes;p[13]=m->album.policy.external_minutes>>8;
   p[14]=m->album.policy.battery_minutes;p[15]=m->album.policy.battery_minutes>>8;
   p[16]=m->album.active;p[17]=m->album.active?7:0;
+  p[19]=m->album.policy.transition;
+  p[20]=(uint8_t)m->album.policy.transition_ms;
+  p[21]=(uint8_t)(m->album.policy.transition_ms>>8);
+  p[22]=m->album.last_transition;
   return MEDIA_ALBUM_MODE_STATUS_BYTES;
 }

@@ -43,6 +43,19 @@ static void check_preview(void){
  assert(preview.sense_preview==0&&preview.model.weather.icon==4);
  p[2]=1;scene_put32(p+4,4);scene_put32(p+8,8);preview.model.asleep=true;feed_preview(p,sizeof(p),63000);
  assert(receipt[2]==1&&preview.sense_preview==0&&preview.model.weather.icon==4);
+ /* Dimmed idle display still renders the home weather; only a dark
+  * configured display (or legacy sleep) blocks preview. */
+ preview.display.configured=true;preview.display.sleeping=true;preview.display.target=10;
+ scene_put32(p+4,5);feed_preview(p,sizeof(p),64000);
+ assert(receipt[2]==0&&preview.sense_preview==8);
+ p[2]=2;scene_put32(p+4,6);scene_put32(p+8,0);feed_preview(p,sizeof(p),65000);
+ assert(preview.sense_preview==0&&preview.model.weather.icon==4);
+ preview.display.target=0;p[2]=1;scene_put32(p+4,7);scene_put32(p+8,8);
+ feed_preview(p,sizeof(p),66000);
+ assert(receipt[2]==1&&preview.sense_preview==0);
+ preview.display.target=10;preview.model.page=1;scene_put32(p+4,8);
+ feed_preview(p,sizeof(p),67000);
+ assert(receipt[2]==1&&preview.sense_preview==0);
 }
 int main(void){
  check_preview();

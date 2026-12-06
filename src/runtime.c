@@ -4,6 +4,7 @@
 #include "sense_assets.h"
 #include "power.h"
 #include "media.h"
+#include "sense_animation.h"
 #include <string.h>
 static bool module_reply(screen_runtime *s, const uint8_t *payload) {
   if (!s->caps.ready || !(s->caps.capabilities & SCREEN_CAP_MODULE_CONTROL) ||
@@ -52,7 +53,7 @@ static bool page_request(screen_runtime *s,const uint8_t *p,size_t n){
 /* Version 2 of the Sense transport is read-only diagnostics plus temporary
  * preview. It does not share the install receipt or write NOR. */
 static void sense_preview_stop(screen_runtime *s){
- if(s->sense_preview){s->model.weather=s->sense_real_weather;s->sense_preview=0;}
+ if(s->sense_preview){s->model.weather=s->sense_real_weather;s->model.weather_preview=s->sense_preview=0;}
 }
 static bool sense_preview_request(screen_runtime *s,const uint8_t *p,size_t n){
  if(n!=12||p[1]!=2||p[2]>2||p[3]||!scene_u32(p+4))return false;
@@ -61,7 +62,8 @@ static bool sense_preview_request(screen_runtime *s,const uint8_t *p,size_t n){
  if(p[2]==2)sense_preview_stop(s);
  if(p[2]==1){
   if(s->model.ota||font_bank.active||wallpaper.active||sense_install_busy()||
-     media.active||media.album.active||media_current(&media)||s->model.asleep||s->model.page!=0)status=1;
+     media.active||media.album.active||media_current(&media)||
+      (s->display.configured ? s->display.target==0 : s->model.asleep)||s->model.page!=0)status=1;
   else {
    if(!s->sense_preview)s->sense_real_weather=s->model.weather;
    static const uint8_t icons[]={0,1,2,3,4,4,5,1,6};
@@ -70,7 +72,7 @@ static bool sense_preview_request(screen_runtime *s,const uint8_t *p,size_t n){
    v.icon=icons[mode];v.temperature=mode==6?-1:14;
    strcpy(v.provider,mode==7?"sense-test-night":"sense-test-day");
    strcpy(v.location,"动画预览");strcpy(v.text,texts[mode]);
-   s->sense_preview=(uint8_t)mode;s->model.weather=v;
+   s->model.weather_preview=s->sense_preview=(uint8_t)mode;s->model.weather=v;
   }
  }
  sense_asset_diag d;sense_assets_diagnostics(&d);
@@ -83,6 +85,19 @@ static bool sense_preview_request(screen_runtime *s,const uint8_t *p,size_t n){
  scene_put32(out+36,d.draws);scene_put32(out+40,d.tracks);
  char reply[160];size_t len=screen_link_encode(reply,sizeof(reply),s->caps.session,++s->tx_sequence,out,sizeof(out));
  if(len&&s->send)s->send(s->context,reply,len);
+ return true;
+}
+static bool weather_performance_reply(screen_runtime *s,const uint8_t *request,uint8_t status){
+ if(!s||!request||!s->caps.ready||!s->send||s->tx_sequence==UINT32_MAX)return false;
+ sense_weather_perf_stats stats;sense_weather_perf_get(&stats);const screen_weather_performance *v=&s->model.weather_performance;
+ uint8_t out[SCREEN_WEATHER_PERFORMANCE_STATUS_BYTES]={SCREEN_MSG_WEATHER_PERFORMANCE_STATUS,1,status,v->mode,v->complexity,(uint8_t)v->interval_ms,(uint8_t)(v->interval_ms>>8),(uint8_t)stats.effective_interval_ms,(uint8_t)(stats.effective_interval_ms>>8)};
+ /* Reserved bytes advertise optional two-byte SET suffix to updated peers. */
+ out[9]=0xc1;out[10]=s->model.play_seconds;out[11]=s->model.quiet_minutes;
+ scene_put32(out+12,scene_u32(request+8));scene_put32(out+16,stats.draw_calls);scene_put32(out+20,stats.draw_total_us);scene_put32(out+24,stats.draw_max_us);scene_put32(out+28,stats.draw_pixels);
+  out[32]=(uint8_t)stats.actual_fps_x10;out[33]=(uint8_t)(stats.actual_fps_x10>>8);out[34]=stats.active_particles;scene_put32(out+36,stats.frames);
+ char wire[160];size_t n=screen_link_encode(wire,sizeof(wire),s->caps.session,s->tx_sequence+1,out,sizeof(out));
+ if(!n||!s->send(s->context,wire,n))return false;
+ ++s->tx_sequence;
  return true;
 }
 static void receive(void *context, const char *line, size_t length) {
@@ -117,6 +132,15 @@ static void receive(void *context, const char *line, size_t length) {
     bool ok = false;
     if(used&&payload[0]==SCREEN_MSG_PAGE_REQUEST&&(s->caps.capabilities&SCREEN_CAP_PAGE_CONTROL)){
       ok=page_request(s,payload,used);
+    }else if(used&&payload[0]==SCREEN_MSG_WEATHER_PERFORMANCE&&(s->caps.capabilities&SCREEN_CAP_WEATHER_PERFORMANCE)){
+      bool cycle=used==14 && payload[2]==SCREEN_WEATHER_PERFORMANCE_SET && payload[12]!=0;
+      ok=screen_weather_performance_request_valid(payload,cycle?12:used);
+      if(ok&&cycle){s->model.play_seconds=payload[12];s->model.quiet_minutes=payload[13];}
+      if(ok&&payload[2]==SCREEN_WEATHER_PERFORMANCE_SET){
+        screen_weather_performance candidate={payload[3],payload[4],(uint16_t)(payload[5]|(uint16_t)payload[6]<<8)};
+        s->model.weather_performance=candidate;
+      }
+      if(ok)weather_performance_reply(s,payload,0);
     }else if (used && payload[0] == SCREEN_MSG_DIAG_REQUEST &&
         (s->caps.capabilities & SCREEN_CAP_DISPLAY_DIAG)) {
       ok = !s->diag_pending && screen_diag_request_valid(payload,used);
@@ -263,7 +287,7 @@ static void receive(void *context, const char *line, size_t length) {
 }
 void screen_runtime_init(screen_runtime *s) {
   screen_init(&s->model);
-  memset(&s->sense_real_weather,0,sizeof(s->sense_real_weather));s->sense_preview=0;
+  memset(&s->sense_real_weather,0,sizeof(s->sense_real_weather));s->model.weather_preview=s->sense_preview=0;
   memset(&s->display, 0, sizeof(s->display));
   s->reminder_wake = false;
   screen_caps_reset(&s->caps);
@@ -299,7 +323,7 @@ bool screen_runtime_offer(screen_runtime *s, uint32_t nonce) {
                                       SCREEN_CAP_MODULE_CONTROL | SCREEN_CAP_APPEARANCE |
                                       SCREEN_CAP_WALLPAPER | SCREEN_CAP_MULTI_UNITS |
                                       SCREEN_CAP_HIDE_TITLE | SCREEN_CAP_FONT_BANK |
-                                      SCREEN_CAP_LANGUAGE | SCREEN_CAP_CHART_POINTS | SCREEN_CAP_PAGE_RAIL | SCREEN_CAP_RESOURCE_IO | SCREEN_CAP_DISPLAY_DIAG | SCREEN_CAP_PAGE_CONTROL | SCREEN_CAP_COMPACT_WIDGETS | SCREEN_CAP_MEDIA | SCREEN_CAP_IMAGE | SCREEN_CAP_BINARY_LINK | SCREEN_CAP_URL_PUSH | SCREEN_CAP_PUSH_UPDATE | SCREEN_CAP_PUSH_POLICY | SCREEN_CAP_PAGE_POLICY | SCREEN_CAP_WEATHER_ICON | SCREEN_CAP_SENSE_INSTALL);
+                                      SCREEN_CAP_LANGUAGE | SCREEN_CAP_CHART_POINTS | SCREEN_CAP_PAGE_RAIL | SCREEN_CAP_RESOURCE_IO | SCREEN_CAP_DISPLAY_DIAG | SCREEN_CAP_PAGE_CONTROL | SCREEN_CAP_COMPACT_WIDGETS | SCREEN_CAP_MEDIA | SCREEN_CAP_IMAGE | SCREEN_CAP_BINARY_LINK | SCREEN_CAP_URL_PUSH | SCREEN_CAP_PUSH_UPDATE | SCREEN_CAP_PUSH_POLICY | SCREEN_CAP_PAGE_POLICY | SCREEN_CAP_WEATHER_ICON | SCREEN_CAP_SENSE_INSTALL | SCREEN_CAP_WEATHER_PERFORMANCE);
   if (!used || !s->send(s->context, line, used)) {
     screen_caps_reset(&s->caps);
     return false;

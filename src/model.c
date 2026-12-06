@@ -17,6 +17,8 @@ void screen_init(screen_model *m) {
   memset(m, 0, sizeof(*m));
   scene_defaults(&m->scene);
   appearance_default(&m->appearance);
+  m->play_seconds=15;m->quiet_minutes=5;
+  m->weather_performance=(screen_weather_performance){SCREEN_WEATHER_PERFORMANCE_AUTO,SCREEN_WEATHER_COMPLEXITY_BALANCED,50};
 }
 void screen_event(screen_model *m, unsigned clicks) {
   if (m->asleep) {
