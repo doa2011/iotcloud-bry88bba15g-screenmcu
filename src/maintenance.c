@@ -34,7 +34,8 @@ void maintenance_init(screen_maintenance *m) {
   if (was_busy && m->activity) m->activity(m->context, false);
 }
 bool maintenance_query(screen_maintenance *m, uint32_t now) {
-  if (m->state)
+  /* A verified stage remains reserved until activation, explicit cancel or expiry. */
+  if (m->state || m->staged)
     return false;
   m->state = 1;
   m->staged = false;
@@ -70,8 +71,14 @@ static bool digest(const char *s, uint8_t out[16]) {
   return true;
 }
 static bool ota_line(screen_maintenance *m, const char *s, uint32_t now) {
-  if (!m->state)
+  if (!m->state) {
+    /* The ESP32 may cancel a verified-but-not-yet-installed stage. */
+    if (m->staged && strstr(s, ":ERROR")) {
+      abort_transfer(m);
+      return true;
+    }
     return false;
+  }
   /* Only actual OTA progress may extend the deadline. */
   if (m->state == 1 && !strncmp(s, "+bin_summary:", 13)) {
     const char *comma = strchr(s + 13, ',');
